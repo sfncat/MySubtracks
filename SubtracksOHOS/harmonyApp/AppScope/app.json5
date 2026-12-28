@@ -1,0 +1,9 @@
+{
+  "app": {
+    "bundleName": "com.subtracks.ohos",
+    "vendor": "subtracks",
+    "versionCode": 1000000,
+    "versionName": "0.1.0",
+    "label": "$string:app_name"
+  }
+}

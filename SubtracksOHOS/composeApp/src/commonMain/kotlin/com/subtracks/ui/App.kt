@@ -1,0 +1,138 @@
+package com.subtracks.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.subtracks.di.AppContainer
+import com.subtracks.platform.LogLevel
+import com.subtracks.platform.platformLog
+import com.subtracks.ui.library.AlbumDetailScreen
+import com.subtracks.ui.library.LibraryScreen
+import com.subtracks.ui.playback.NowPlayingScreen
+import com.subtracks.ui.settings.AddServerScreen
+import com.subtracks.ui.settings.SettingsScreen
+import com.subtracks.ui.theme.SubtracksTheme
+
+private enum class Route { Library, Settings, AddServer, AlbumDetail, NowPlaying }
+
+@Composable
+fun App(container: AppContainer) {
+    SubtracksTheme {
+        var initialized by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            runCatching { container.sourceRepository.initialize() }
+                .onFailure { platformLog(LogLevel.Error, "app", "settings load failed: ${it.message}") }
+            initialized = true
+        }
+        if (!initialized) {
+            EmptyState("Loading...")
+            return@SubtracksTheme
+        }
+        val activeConfig = container.sourceRepository.activeConfig()
+        var route by remember { mutableStateOf(if (activeConfig == null) Route.AddServer else Route.Library) }
+        var selectedAlbumId by remember { mutableStateOf<String?>(null) }
+
+        when (route) {
+            Route.AddServer -> {
+                AddServerScreen(
+                    repository = container.sourceRepository,
+                    onAdded = { route = Route.Library },
+                    onCancel = { if (activeConfig != null) route = Route.Library },
+                )
+            }
+            Route.Settings -> {
+                SettingsScreen(
+                    container = container,
+                    onAddServer = { route = Route.AddServer },
+                    onBack = { route = Route.Library },
+                )
+            }
+            Route.Library -> {
+                if (activeConfig == null) {
+                    route = Route.AddServer
+                    return@SubtracksTheme
+                }
+                LibraryScreen(
+                    container = container,
+                    sourceId = activeConfig.id,
+                    onOpenAlbum = { albumId ->
+                        selectedAlbumId = albumId
+                        route = Route.AlbumDetail
+                    },
+                    onOpenSettings = { route = Route.Settings },
+                    onOpenNowPlaying = { route = Route.NowPlaying },
+                )
+            }
+            Route.AlbumDetail -> {
+                val albumId = selectedAlbumId
+                if (albumId == null) {
+                    route = Route.Library
+                    return@SubtracksTheme
+                }
+                AlbumDetailScreen(
+                    container = container,
+                    sourceId = activeConfig?.id ?: 0L,
+                    albumId = albumId,
+                    onBack = { route = Route.Library },
+                    onOpenNowPlaying = { route = Route.NowPlaying },
+                )
+            }
+            Route.NowPlaying -> {
+                NowPlayingScreen(
+                    controller = container.playbackController,
+                    coverArtLoader = container.coverArtLoader,
+                    sourceId = activeConfig?.id ?: 0L,
+                    onBack = { route = Route.Library },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MiniPlayer(
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+) {
+    androidx.compose.material3.Surface(
+        tonalElevation = 3.dp,
+        onClick = onClick,
+    ) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun EmptyState(
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(message, style = MaterialTheme.typography.bodyLarge)
+            if (actionLabel != null && onAction != null) {
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(8.dp))
+                Button(onClick = onAction) { Text(actionLabel) }
+            }
+        }
+    }
+}

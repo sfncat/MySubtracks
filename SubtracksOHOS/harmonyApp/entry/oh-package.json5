@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "description": "Subtracks OHOS entry module",
+  "main": "",
+  "author": "",
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "@cpf-kmp-cmp/compose": "^0.3.0"
+  }
+}

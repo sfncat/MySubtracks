@@ -1,0 +1,32 @@
+[versions]
+# CPF-KMP-CMP "designed" versions. The -0.3.0 line is the verified combination from the
+# ComposeMultiplatformHarmony integration guide; -1.0.0 line also exists on the same Maven.
+# Before upgrading, check https://maven.eazytec-cloud.com/nexus/repository/maven-public/org/cpf/kotlin/
+# and bump Kotlin / CMP / coroutines / atomicFu / ohosSkiko together.
+agp = "8.6.0"
+android-compileSdk = "36"
+android-minSdk = "24"
+android-targetSdk = "36"
+kotlin = "2.2.21-0.3.0"
+composeMultiplatform = "1.9.2-0.3.0"
+composeMaterial3 = "1.9.0"
+kotlinxCoroutines = "1.10.2-0.3.0"
+atomicFu = "0.31.0-0.3.0"
+# AKInterop FFI plugin; keep paired with the CPF-KMP-CMP -0.3.0 toolchain line.
+# When upgrading to 2.2.21-1.x, bump akinterop to the matching 1.x release.
+akinterop = "0.3.0"
+
+[libraries]
+compose-multiplatform-export = { module = "org.jetbrains.compose.export:export", version.ref = "composeMultiplatform" }
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
+compose-material-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "composeMaterial3" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+
+[plugins]
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+androidLibrary = { id = "com.android.library", version.ref = "agp" }
+akinterop = { id = "org.cpf.kotlin.akinterop-gradle-plugin", version.ref = "akinterop" }

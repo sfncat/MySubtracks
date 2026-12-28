@@ -1,0 +1,9 @@
+{
+  "name": "subtracks-ohos",
+  "version": "0.1.0",
+  "description": "HarmonyOS client for Subsonic-compatible servers",
+  "main": "",
+  "author": "",
+  "license": "GPL-3.0-only",
+  "dependencies": {}
+}

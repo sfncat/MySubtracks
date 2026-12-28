@@ -1,0 +1,10 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Subsonic music client" },
+    { "name": "EntryAbility_desc", "value": "Subtracks entry ability" },
+    { "name": "EntryAbility_label", "value": "subtracks" },
+    { "name": "permission_internet", "value": "Connect to the configured Subsonic server" },
+    { "name": "permission_network_info", "value": "Choose stream quality for Wi-Fi and mobile networks" },
+    { "name": "permission_background_playback", "value": "Keep music playing while the app is in the background" }
+  ]
+}
