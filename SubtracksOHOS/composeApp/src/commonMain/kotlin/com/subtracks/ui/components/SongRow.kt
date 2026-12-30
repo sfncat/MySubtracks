@@ -20,10 +20,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.subtracks.data.model.Album
+import com.subtracks.data.model.Artist
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.Song
 import com.subtracks.di.AppContainer
 import com.subtracks.resources.Res
+import com.subtracks.resources.resources_album_count
 import com.subtracks.resources.resources_song_count
 import org.jetbrains.compose.resources.pluralStringResource
 
@@ -108,6 +111,93 @@ fun SongRow(
                 text = time,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun AlbumRow(
+    album: Album,
+    container: AppContainer,
+    sourceId: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            container = container,
+            sourceId = sourceId,
+            coverArt = album.coverArt,
+            name = album.name,
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(4.dp)),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = album.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            val subtitle = listOfNotNull(
+                album.albumArtist?.takeIf { it.isNotBlank() },
+                album.year?.takeIf { it > 0 }?.toString(),
+            ).joinToString(" \u00B7 ")
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ArtistRow(
+    artist: Artist,
+    container: AppContainer,
+    sourceId: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            container = container,
+            sourceId = sourceId,
+            coverArt = artist.coverArt,
+            name = artist.name,
+            modifier = Modifier.size(52.dp),
+            corner = 26.dp,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = pluralStringResource(Res.plurals.resources_album_count, artist.albumCount.toInt(), artist.albumCount),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }

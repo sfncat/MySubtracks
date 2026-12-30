@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
+import com.subtracks.data.model.HomeFeed
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.Song
 import com.subtracks.data.sync.SyncManager
@@ -55,6 +56,7 @@ import com.subtracks.di.AppContainer
 import com.subtracks.resources.Res
 import com.subtracks.resources.albums_empty
 import com.subtracks.resources.app_name
+import com.subtracks.resources.navigation_tabs_home
 import com.subtracks.resources.artists_empty
 import com.subtracks.resources.list_options
 import com.subtracks.resources.navigation_tabs_library
@@ -81,6 +83,8 @@ import com.subtracks.ui.components.PlaylistRow
 import com.subtracks.ui.components.SearchField
 import com.subtracks.ui.components.ShuffleFab
 import com.subtracks.ui.components.SongRow
+import com.subtracks.ui.home.HomeScreen
+import com.subtracks.ui.home.HomeSection
 import com.subtracks.ui.playback.MiniPlayer
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -91,6 +95,7 @@ private enum class LibraryTab(
     val label: StringResource,
     val icon: ImageVector,
 ) {
+    Home(Res.string.navigation_tabs_home, AppIcons.Home),
     Albums(Res.string.resources_album_name, AppIcons.Album),
     Artists(Res.string.resources_artist_name, AppIcons.Person),
     Songs(Res.string.search_songs, AppIcons.MusicNote),
@@ -106,12 +111,18 @@ fun LibraryScreen(
     onOpenPlaylist: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNowPlaying: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenHomeSection: (HomeSection) -> Unit,
+    onOpenGenre: (String) -> Unit,
+    onOpenDecade: (Long) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val syncStatus by container.syncManager.status.collectAsState()
     val playback by container.playbackController.state.collectAsState()
 
-    var tab by remember { mutableStateOf(LibraryTab.Albums) }
+    var tab by remember { mutableStateOf(LibraryTab.Home) }
+    var homeFeed by remember { mutableStateOf<HomeFeed?>(null) }
+    var homeLoading by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val searchFocus = remember { FocusRequester() }
@@ -141,6 +152,7 @@ fun LibraryScreen(
         playlists = container.libraryRepository.playlists(sourceId)
         songsLoaded = false
         songs = emptyList()
+        homeFeed = null
         loading = false
     }
 
@@ -150,6 +162,18 @@ fun LibraryScreen(
             songs = container.libraryRepository.songs(sourceId)
             songsLoaded = true
             songsLoading = false
+        }
+        if (tab == LibraryTab.Home && homeFeed == null && !homeLoading) {
+            homeLoading = true
+            homeFeed = container.libraryRepository.homeFeed(sourceId)
+            homeLoading = false
+        }
+    }
+
+    LaunchedEffect(tab) {
+        if (tab == LibraryTab.Home) {
+            searchActive = false
+            query = ""
         }
     }
 
@@ -198,7 +222,9 @@ fun LibraryScreen(
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = {
-                if (searchActive) {
+                if (tab == LibraryTab.Home) {
+                    onOpenSearch()
+                } else if (searchActive) {
                     searchActive = false
                     query = ""
                 } else {
@@ -290,11 +316,13 @@ fun LibraryScreen(
             }
         }
 
+        if (tab != LibraryTab.Home) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val (sortLabel, ascending) = when (tab) {
+                LibraryTab.Home -> "" to true
                 LibraryTab.Albums -> stringResource(albumSort.label) to albumAscending
                 LibraryTab.Artists -> stringResource(artistSort.label) to artistAscending
                 LibraryTab.Songs -> stringResource(songSort.label) to songAscending
@@ -308,6 +336,7 @@ fun LibraryScreen(
             )
             IconButton(onClick = {
                 when (tab) {
+                    LibraryTab.Home -> Unit
                     LibraryTab.Albums -> albumAscending = !albumAscending
                     LibraryTab.Artists -> artistAscending = !artistAscending
                     LibraryTab.Songs -> songAscending = !songAscending
@@ -330,6 +359,7 @@ fun LibraryScreen(
                 }
                 DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                     when (tab) {
+                        LibraryTab.Home -> Unit
                         LibraryTab.Albums -> AlbumSort.entries.forEach { option ->
                             DropdownMenuItem(
                                 text = { Text(stringResource(option.label)) },
@@ -374,9 +404,27 @@ fun LibraryScreen(
                 }
             }
         }
+        }
 
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (tab) {
+                LibraryTab.Home -> {
+                    HomeScreen(
+                        container = container,
+                        sourceId = sourceId,
+                        feed = homeFeed,
+                        loading = homeLoading,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenArtist = onOpenArtist,
+                        onOpenSection = onOpenHomeSection,
+                        onOpenGenre = onOpenGenre,
+                        onOpenDecade = onOpenDecade,
+                        onPlaySong = { song ->
+                            scope.launch { playSongInContext(container, sourceId, song) }
+                        },
+                        onSync = startSync,
+                    )
+                }
                 LibraryTab.Albums -> {
                     when {
                         loading -> LoadingState()
@@ -533,6 +581,7 @@ fun LibraryScreen(
             }
 
             val hasContent = when (tab) {
+                LibraryTab.Home -> false
                 LibraryTab.Albums -> displayedAlbums.isNotEmpty()
                 LibraryTab.Artists -> displayedArtists.isNotEmpty()
                 LibraryTab.Songs -> displayedSongs.isNotEmpty()
@@ -543,6 +592,7 @@ fun LibraryScreen(
                     onClick = {
                         scope.launch {
                             when (tab) {
+                                LibraryTab.Home -> Unit
                                 LibraryTab.Albums -> playShuffledAlbums(container, sourceId, displayedAlbums)
                                 LibraryTab.Artists -> playShuffledArtists(container, sourceId, displayedArtists)
                                 LibraryTab.Songs -> container.playbackController.playQueue(displayedSongs, 0, shuffle = true)
@@ -562,6 +612,21 @@ fun LibraryScreen(
                 onClick = onOpenNowPlaying,
             )
         }
+    }
+}
+
+private suspend fun playSongInContext(
+    container: AppContainer,
+    sourceId: Long,
+    song: Song,
+) {
+    val albumId = song.albumId
+    if (albumId != null) {
+        val albumSongs = container.libraryRepository.albumSongs(sourceId, albumId)
+        val index = albumSongs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        container.playbackController.playAlbum(sourceId, albumId, index)
+    } else {
+        container.playbackController.playSingle(song)
     }
 }
 

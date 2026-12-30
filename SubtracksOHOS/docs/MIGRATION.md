@@ -6,7 +6,7 @@
 
 | Android 层 | 行数 | 移植方式 | 目标 |
 |---|---:|---|---|
-| `ui/`（Compose + Material3） | 15,029 | 第一批已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue；Home、独立 Search、Downloads、完整 Settings 等待后续批次 | `commonMain/ui/` + `composeResources/` |
+| `ui/`（Compose + Material3） | 15,029 | 前两批已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Home 推荐流与 More 列表、独立 Search、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue；Downloads、完整 Settings/AddSource 等待后续批次 | `commonMain/ui/` + `composeResources/` |
 | `data/repo/` | 3,872 | 剥离 Room Flow/Paging，保留队列/同步编排语义 | `commonMain/data/repo/` |
 | `playback/`（Media3 等） | 3,450 | 保留 `ReplayGain` 算法；播放器换成 `PlayerSink` + AVPlayer | `commonMain/playback/` + `ohosMain` |
 | `data/db/`（Room 3 + FTS5） | 3,313 | 仅取 Room schema v9 的 DDL 为 `Schema.kt`；DAO 换成 `LibraryStore` | `commonMain/data/db/Schema.kt` |
@@ -42,7 +42,11 @@
 | `ui/library/LibrarySorting.kt` | 新增 | 专辑/艺术家/歌曲/歌单排序枚举与比较器 |
 | `ui/library/AlbumDetailScreen.kt`、`ArtistDetailScreen.kt`、`PlaylistDetailScreen.kt` | Android 同名 | 头部封面/信息、播放全部/随机、多碟分组与歌曲列表 |
 | `ui/playback/MiniPlayer.kt`、`NowPlayingScreen.kt`、`QueueScreen.kt` | Android 同名 | 基于 `PlaybackController` 状态流；队列支持跳转/移动/移除/清空；不含动态配色与持久化 UpNext |
-| `ui/App.kt` | Android `AppRoot.kt` | 显式 `Route` 状态机，接入 PlaylistDetail/Queue，`detailBackRoute`/`nowPlayingBackRoute` 返回语义 |
+| `ui/App.kt` | Android `AppRoot.kt` | 显式 `Route` 状态机，接入 PlaylistDetail/Queue/Search/HomeList，`detailBackRoute`/`artistBackRoute`/`playlistBackRoute`/`nowPlayingBackRoute` 返回语义 |
+| `data/model/HomeFeed.kt` + `LibraryRepository.homeFeed/genreSongs/decadeAlbums` | Android `HomeViewModel` + `LibraryDao` 首页查询 | 内存聚合最近添加/最近播放/最近收藏/最多播放/流派/年代/重温，`genreSongs` 按歌曲流派过滤，`decadeAlbums` 按年代过滤 |
+| `ui/home/HomeScreen.kt` | Android `HomeScreen.kt` | 首页横向卡片流（专辑/艺术家/收藏歌曲/流派砖块/年代），More 入口，点击回调到详情/HomeList |
+| `ui/home/HomeListScreen.kt` | Android `HomeListScreen.kt` + `HomeListViewModel.kt` | More/流派/年代完整列表，支持专辑/艺术家/歌曲列表与随机播放 FAB |
+| `ui/search/SearchScreen.kt` | Android `SearchScreen.kt` + `SearchViewModel.kt` | 独立搜索页：≥3 字符触发、250ms 防抖、Songs/Albums/Artists/Playlists 过滤、四类结果分区展示 |
 
 ## 3. `expect/actual` 平台契约（8 对，全部配对）
 
@@ -107,7 +111,7 @@
 
 | 项 | 说明 |
 |---|---|
-| 剩余 UI 迁移 | 第二批起继续移植 Android `ui/`：Home、独立 Search、Downloads、完整 Settings/AddSource、动态专辑配色（ArtworkTheme/ArtworkSeedCache）、队列/歌曲 context menu、歌曲信息与收藏操作；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
+| 剩余 UI 迁移 | 后续批次继续移植 Android `ui/`：Downloads、完整 Settings/AddSource、动态专辑配色（ArtworkTheme/ArtworkSeedCache）、队列/歌曲 context menu、歌曲信息与收藏操作；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
 | 播放队列/同步增强 | 内存队列改为持久化 `queue_entries`/`playback_cursor`/UpNext、Feistel 洗牌、ReplayGain、scrobble；`SyncManager` 整表 replace 换 diff upsert+prune |
 | 大库搜索/排序下推 | 当前 Library 搜索排序在前端内存过滤（3.4 万歌曲仅在 Songs Tab/搜索时加载）；后续下推到 `OhosLibraryStore` SQL/FTS |
 | `platformLog` → `@hilog` | 当前 println（K/N stdout 由 HiLog 捕获） |

@@ -17,17 +17,21 @@ import androidx.compose.ui.backhandler.BackHandler
 import com.subtracks.di.AppContainer
 import com.subtracks.platform.LogLevel
 import com.subtracks.platform.platformLog
+import com.subtracks.ui.home.HomeListRequest
+import com.subtracks.ui.home.HomeListScreen
+import com.subtracks.ui.home.HomeSection
 import com.subtracks.ui.library.AlbumDetailScreen
 import com.subtracks.ui.library.ArtistDetailScreen
 import com.subtracks.ui.library.LibraryScreen
 import com.subtracks.ui.library.PlaylistDetailScreen
 import com.subtracks.ui.playback.NowPlayingScreen
 import com.subtracks.ui.playback.QueueScreen
+import com.subtracks.ui.search.SearchScreen
 import com.subtracks.ui.settings.AddServerScreen
 import com.subtracks.ui.settings.SettingsScreen
 import com.subtracks.ui.theme.SubtracksTheme
 
-private enum class Route { Library, Settings, AddServer, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue }
+private enum class Route { Library, Settings, AddServer, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue, Search, HomeList }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -51,7 +55,11 @@ fun App(container: AppContainer) {
         var selectedArtistId by remember { mutableStateOf<String?>(null) }
         var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
         var detailBackRoute by remember { mutableStateOf(Route.Library) }
+        var artistBackRoute by remember { mutableStateOf(Route.Library) }
+        var playlistBackRoute by remember { mutableStateOf(Route.Library) }
         var nowPlayingBackRoute by remember { mutableStateOf(Route.Library) }
+        var homeListRequest by remember { mutableStateOf<HomeListRequest?>(null) }
+        var homeListReturnRequest by remember { mutableStateOf<HomeListRequest?>(null) }
 
         val openNowPlaying = {
             platformLog(LogLevel.Info, "nav", "openNowPlaying from=$route")
@@ -67,12 +75,14 @@ fun App(container: AppContainer) {
             platformLog(LogLevel.Info, "nav", "navigateBack from=$route detailBack=$detailBackRoute nowPlayingBack=$nowPlayingBackRoute")
             route = when (route) {
                 Route.AlbumDetail -> detailBackRoute
-                Route.ArtistDetail -> Route.Library
-                Route.PlaylistDetail -> Route.Library
+                Route.ArtistDetail -> artistBackRoute
+                Route.PlaylistDetail -> playlistBackRoute
                 Route.Settings -> Route.Library
                 Route.AddServer -> if (activeConfig != null) Route.Library else Route.AddServer
                 Route.NowPlaying -> nowPlayingBackRoute
                 Route.Queue -> Route.NowPlaying
+                Route.Search -> Route.Library
+                Route.HomeList -> Route.Library
                 Route.Library -> Route.Library
             }
         }
@@ -119,14 +129,32 @@ fun App(container: AppContainer) {
                     },
                     onOpenArtist = { artistId ->
                         selectedArtistId = artistId
+                        artistBackRoute = Route.Library
                         route = Route.ArtistDetail
                     },
                     onOpenPlaylist = { playlistId ->
                         selectedPlaylistId = playlistId
+                        playlistBackRoute = Route.Library
                         route = Route.PlaylistDetail
                     },
                     onOpenSettings = { route = Route.Settings },
                     onOpenNowPlaying = openNowPlaying,
+                    onOpenSearch = { route = Route.Search },
+                    onOpenHomeSection = { section ->
+                        homeListReturnRequest = null
+                        homeListRequest = HomeListRequest(section = section)
+                        route = Route.HomeList
+                    },
+                    onOpenGenre = { genre ->
+                        homeListReturnRequest = null
+                        homeListRequest = HomeListRequest(genre = genre)
+                        route = Route.HomeList
+                    },
+                    onOpenDecade = { decade ->
+                        homeListReturnRequest = null
+                        homeListRequest = HomeListRequest(decade = decade)
+                        route = Route.HomeList
+                    },
                 )
             }
             Route.AlbumDetail -> {
@@ -158,7 +186,7 @@ fun App(container: AppContainer) {
                         detailBackRoute = Route.ArtistDetail
                         route = Route.AlbumDetail
                     },
-                    onBack = { route = Route.Library },
+                    onBack = { route = artistBackRoute },
                     onOpenNowPlaying = openNowPlaying,
                 )
             }
@@ -172,7 +200,76 @@ fun App(container: AppContainer) {
                     container = container,
                     sourceId = sourceId,
                     playlistId = playlistId,
+                    onBack = { route = playlistBackRoute },
+                    onOpenNowPlaying = openNowPlaying,
+                )
+            }
+            Route.Search -> {
+                SearchScreen(
+                    container = container,
+                    sourceId = sourceId,
                     onBack = { route = Route.Library },
+                    onOpenAlbum = { albumId ->
+                        selectedAlbumId = albumId
+                        detailBackRoute = Route.Search
+                        route = Route.AlbumDetail
+                    },
+                    onOpenArtist = { artistId ->
+                        selectedArtistId = artistId
+                        artistBackRoute = Route.Search
+                        route = Route.ArtistDetail
+                    },
+                    onOpenPlaylist = { playlistId ->
+                        selectedPlaylistId = playlistId
+                        playlistBackRoute = Route.Search
+                        route = Route.PlaylistDetail
+                    },
+                    onOpenNowPlaying = openNowPlaying,
+                )
+            }
+            Route.HomeList -> {
+                val request = homeListRequest
+                if (request == null) {
+                    route = Route.Library
+                    return@SubtracksTheme
+                }
+                HomeListScreen(
+                    container = container,
+                    sourceId = sourceId,
+                    request = request,
+                    onBack = {
+                        val returnRequest = homeListReturnRequest
+                        if (returnRequest != null) {
+                            homeListReturnRequest = null
+                            homeListRequest = returnRequest
+                        } else {
+                            homeListReturnRequest = null
+                            homeListRequest = null
+                            route = Route.Library
+                        }
+                    },
+                    onOpenAlbum = { albumId ->
+                        selectedAlbumId = albumId
+                        detailBackRoute = Route.HomeList
+                        route = Route.AlbumDetail
+                    },
+                    onOpenArtist = { artistId ->
+                        selectedArtistId = artistId
+                        artistBackRoute = Route.HomeList
+                        route = Route.ArtistDetail
+                    },
+                    onOpenGenre = { genre ->
+                        if (request.section == HomeSection.Genres && request.genre == null) {
+                            homeListReturnRequest = request
+                        }
+                        homeListRequest = HomeListRequest(genre = genre)
+                    },
+                    onOpenDecade = { decade ->
+                        if (request.section == HomeSection.Decades && request.decade == null) {
+                            homeListReturnRequest = request
+                        }
+                        homeListRequest = HomeListRequest(decade = decade)
+                    },
                     onOpenNowPlaying = openNowPlaying,
                 )
             }
