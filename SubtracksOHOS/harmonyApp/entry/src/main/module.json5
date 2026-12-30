@@ -21,6 +21,7 @@
         "description": "$string:EntryAbility_desc",
         "label": "$string:EntryAbility_label",
         "startWindowBackground": "$color:start_window_background",
+        "startWindowIcon": "$media:startIcon",
         "exported": true,
         "backgroundModes": ["audioPlayback"],
         "skills": [

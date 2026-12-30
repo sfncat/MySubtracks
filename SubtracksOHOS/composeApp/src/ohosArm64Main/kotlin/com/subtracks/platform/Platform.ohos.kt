@@ -1,4 +1,6 @@
-package com.subtracks.platform
+﻿package com.subtracks.platform
+
+import com.subtracks.playback.PlayerSink
 
 /** HarmonyOS platform seam. Each factory is the single place where a HarmonyOS API replaces Android. */
 actual fun createHttpTransport(): HttpTransport = OhosHttpTransport()
@@ -11,7 +13,7 @@ actual fun createLibraryStore(): LibraryStore = OhosLibraryStore()
 
 actual fun createPlayerSink(): PlayerSink = OhosPlayerSink()
 
-actual fun epochSeconds(): Long = kotlin.system.getTimeMillis() / 1000L
+actual fun epochSeconds(): Long = platform.posix.time(null)
 
 actual fun platformLog(
     level: LogLevel,

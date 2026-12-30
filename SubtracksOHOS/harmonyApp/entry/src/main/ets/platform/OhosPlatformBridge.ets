@@ -81,7 +81,7 @@ export class OhosPlatformBridgeImpl {
         } else {
           sink.onResponse(status, body, err ? `http code=${err.code} ${err.message}` : null);
         }
-      } catch (failure: BusinessError) {
+      } catch (failure) {
         sink.onResponse(-1, null, `http callback: ${String(failure)}`);
       } finally {
         request.destroy();
@@ -111,7 +111,7 @@ export class OhosPlatformBridgeImpl {
         } else {
           sink.onResponse(status, null, 'http binary response is not ArrayBuffer');
         }
-      } catch (failure: BusinessError) {
+      } catch (failure) {
         sink.onResponse(-1, null, `http binary callback: ${String(failure)}`);
       } finally {
         request.destroy();
@@ -124,7 +124,7 @@ export class OhosPlatformBridgeImpl {
     let statements: Array<SqlStatement> = [];
     try {
       statements = JSON.parse(statementsJson) as Array<SqlStatement>;
-    } catch (failure: BusinessError) {
+    } catch (failure) {
       sink.onResult(null, `invalid statements JSON: ${String(failure)}`);
       return;
     }
@@ -137,7 +137,7 @@ export class OhosPlatformBridgeImpl {
           }
           await db.commit();
           sink.onResult(null, null);
-        } catch (failure: BusinessError) {
+        } catch (failure) {
           await db.rollBack();
           hilog.error(DOMAIN, TAG, 'batch failed: %{public}s', String(failure));
           sink.onResult(null, String(failure));
@@ -155,7 +155,7 @@ export class OhosPlatformBridgeImpl {
     try {
       args = JSON.parse(argsJson) as Array<SqlArg>;
       columns = JSON.parse(columnsJson) as Array<ColumnSpec>;
-    } catch (failure: BusinessError) {
+    } catch (failure) {
       sink.onResult(null, `invalid query JSON: ${String(failure)}`);
       return;
     }
@@ -168,7 +168,7 @@ export class OhosPlatformBridgeImpl {
             const row: Record<string, string | number | boolean> = {};
             for (const col of columns) {
               const index = resultSet.getColumnIndex(col.name);
-              if (index < 0 || resultSet.isNull(index)) {
+              if (index < 0 || resultSet.isColumnNull(index)) {
                 continue;
               }
               switch (col.type) {
@@ -217,7 +217,7 @@ export class OhosPlatformBridgeImpl {
     let parsed: Object;
     try {
       parsed = JSON.parse(valueJson) as Object;
-    } catch (failure: BusinessError) {
+    } catch (failure) {
       sink.onResult(null, `invalid preference value JSON for ${key}: ${String(failure)}`);
       return;
     }

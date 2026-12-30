@@ -40,6 +40,26 @@ kotlin {
             // Exports the C API header (libkn_api.h) consumed by harmonyApp/entry/src/main/cpp.
             export(libs.compose.multiplatform.export)
             linkerOpts("-lz")
+            val rendererBackend = rootProject.findProperty("rendererBackend")?.toString() ?: "fusion-renderer"
+            if (rendererBackend == "fusion-renderer") {
+                linkerOpts(
+                    "-lnative_drawing",
+                    "-licu",
+                    "-limage_source",
+                    "-lpixelmap",
+                    "-lpixelmap_ndk.z",
+                    "-lnative_window",
+                    "-lace_napi.z",
+                    "-lhilog_ndk.z",
+                    "-lhitrace_ndk.z",
+                    "-luv",
+                    "-lunwind",
+                )
+            }
+            linkerOpts(
+                "-L${rootProject.projectDir}/harmonyApp/entry/oh_modules/@cpf-kmp-cmp/compose/libs/arm64-v8a",
+                "-lskikobridge",
+            )
         }
         compilations.forEach {
             it.compileTaskProvider.configure {
@@ -47,6 +67,7 @@ kotlin {
                     optIn.addAll(
                         "kotlinx.cinterop.ExperimentalForeignApi",
                         "kotlin.experimental.ExperimentalNativeApi",
+                        "kotlin.concurrent.atomics.ExperimentalAtomicApi",
                     )
                 }
             }
@@ -54,11 +75,20 @@ kotlin {
     }
 
     sourceSets {
+        val ohosMain by creating {
+            dependsOn(commonMain.get())
+        }
+        ohosArm64Main.get().apply {
+            dependsOn(ohosMain)
+            dependencies {
+                api(libs.compose.multiplatform.export)
+            }
+        }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.material.icons.core)
+            implementation(libs.compose.ui.backhandler)
             implementation(libs.kotlinx.coroutines.core)
         }
         androidMain.dependencies {

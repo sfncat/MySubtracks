@@ -1,4 +1,4 @@
-package com.subtracks.platform
+﻿package com.subtracks.platform
 
 /**
  * Pure Kotlin streaming XML parser for Subsonic responses. Avoids a platform SAX dependency on
@@ -26,11 +26,11 @@ class StreamingXmlParser : XmlParser {
             val start = reader.skipWhitespaceAndRead() ?: break
             if (start != '<'.code) throw XmlParseException("Unexpected character before root element")
             flushText()
-            if (reader.peek() == '?') {
+            if (reader.peek() == '?'.code) {
                 reader.skipUntil("?>")
                 continue
             }
-            if (reader.peek() == '!') {
+            if (reader.peek() == '!'.code) {
                 val marker = reader.peek(2)
                 if (marker.startsWith("--")) {
                     reader.skipUntil("-->")
@@ -42,12 +42,12 @@ class StreamingXmlParser : XmlParser {
                 reader.skipUntil(">")
                 continue
             }
-            if (reader.peek() == '/') {
+            if (reader.peek() == '/'.code) {
                 reader.consume()
                 val name = reader.readName()
                 reader.expect('>')
-                depth--
                 handler.onEnd(name, depth)
+                depth--
                 continue
             }
 
@@ -58,11 +58,11 @@ class StreamingXmlParser : XmlParser {
             while (true) {
                 reader.skipWhitespace()
                 when (reader.peek()) {
-                    '>' -> {
+                    '>'.code -> {
                         reader.consume()
                         break
                     }
-                    '/' -> {
+                    '/'.code -> {
                         reader.consume()
                         reader.expect('>')
                         selfClosing = true
@@ -86,21 +86,21 @@ class StreamingXmlParser : XmlParser {
             if (selfClosing) {
                 handler.onEnd(name, depth)
                 depth--
+                if (depth == 0) return
             }
             if (handler.stopReading) return
 
             while (true) {
-                reader.mark()
-                val c = reader.consume()
+                val c = reader.peek()
                 if (c == -1) throw XmlParseException("Truncated XML document")
-                if (c == '<') {
-                    reader.reset()
+                if (c == '<'.code) {
                     break
                 }
-                if (c == '&') {
+                if (c == '&'.code) {
+                    reader.consume()
                     text.append(reader.readEntity())
                 } else {
-                    text.append(c.toChar())
+                    appendCodePoint(text, reader.consumeUtf8())
                 }
             }
         }
@@ -111,6 +111,23 @@ class StreamingXmlParser : XmlParser {
 class XmlParseException(
     message: String,
 ) : Exception(message)
+
+private fun appendCodePoint(
+    sb: StringBuilder,
+    codePoint: Int,
+) {
+    if (codePoint < 0 || codePoint == 0xFFFD) {
+        sb.append('\uFFFD')
+        return
+    }
+    if (codePoint <= 0xFFFF) {
+        sb.append(codePoint.toChar())
+    } else {
+        val v = codePoint - 0x10000
+        sb.append((0xD800 + (v shr 10)).toChar())
+        sb.append((0xDC00 + (v and 0x3FF)).toChar())
+    }
+}
 
 private class ByteReader(
     private val stream: StreamSource,
@@ -140,7 +157,7 @@ private class ByteReader(
         return true
     }
 
-    fun peek(): Int = peek(1).first
+    fun peek(): Int = peek(1).firstOrNull()?.code ?: -1
 
     fun peek(count: Int): String {
         val sb = StringBuilder()
@@ -180,7 +197,6 @@ private class ByteReader(
     fun reset() {
         if (markPosition < 0) throw XmlParseException("Mark not set")
         position = markPosition
-        limit = markLimit
         markPosition = -1
         markLimit = -1
     }
@@ -228,13 +244,51 @@ private class ByteReader(
         return sb.toString()
     }
 
+    fun consumeUtf8(): Int {
+        val first = consume()
+        if (first < 0) return -1
+        if (first < 0x80) return first
+        val extra: Int
+        var code: Int
+        when {
+            first and 0xE0 == 0xC0 -> {
+                extra = 1
+                code = first and 0x1F
+            }
+            first and 0xF0 == 0xE0 -> {
+                extra = 2
+                code = first and 0x0F
+            }
+            first and 0xF8 == 0xF0 -> {
+                extra = 3
+                code = first and 0x07
+            }
+            else -> return 0xFFFD
+        }
+        repeat(extra) {
+            val next = peek()
+            if (next < 0 || (next and 0xC0) != 0x80) return 0xFFFD
+            consume()
+            code = (code shl 6) or (next and 0x3F)
+        }
+        return code
+    }
+
     fun readUntil(quote: Int): String {
         val sb = StringBuilder()
         while (true) {
-            val c = consume()
+            val c = peek()
             if (c == -1) throw XmlParseException("Truncated attribute value")
-            if (c == quote) return sb.toString()
-            if (c == '&') sb.append(readEntity()) else sb.append(c.toChar())
+            if (c == quote) {
+                consume()
+                return sb.toString()
+            }
+            if (c == '&'.code) {
+                consume()
+                sb.append(readEntity())
+            } else {
+                appendCodePoint(sb, consumeUtf8())
+            }
         }
     }
 
@@ -247,13 +301,33 @@ private class ByteReader(
             if (c == ';'.code) break
             if (sb.length > 12) throw XmlParseException("Unsupported entity")
         }
-        return when (sb.toString()) {
-            "&amp;" -> "&"
-            "&lt;" -> "<"
-            "&gt;" -> ">"
-            "&quot;" -> "\""
-            "&apos;" -> "'"
-            else -> throw XmlParseException("Unsupported XML entity: $sb")
+        val entity = sb.toString()
+        return when {
+            entity == "&amp;" -> "&"
+            entity == "&lt;" -> "<"
+            entity == "&gt;" -> ">"
+            entity == "&quot;" -> "\""
+            entity == "&apos;" -> "'"
+            entity.startsWith("&#x") || entity.startsWith("&#X") -> {
+                val code = entity.substring(3, entity.length - 1).toIntOrNull(16)
+                    ?: throw XmlParseException("Unsupported XML entity: $entity")
+                codePointToString(code)
+            }
+            entity.startsWith("&#") -> {
+                val code = entity.substring(2, entity.length - 1).toIntOrNull()
+                    ?: throw XmlParseException("Unsupported XML entity: $entity")
+                codePointToString(code)
+            }
+            else -> throw XmlParseException("Unsupported XML entity: $entity")
         }
     }
 }
+
+private fun codePointToString(codePoint: Int): String =
+    if (codePoint in 0..0x10FFFF) {
+        buildString {
+            appendCodePoint(this, codePoint)
+        }
+    } else {
+        throw XmlParseException("Unsupported XML code point: $codePoint")
+    }

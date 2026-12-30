@@ -73,7 +73,7 @@ fun AddServerScreen(
                             val (source, _) = repository.buildSource(config)
                             source.ping()
                         }.onFailure { error = it.message ?: "Connection failed" }
-                            .onSuccess(onAdded)
+                            .onSuccess { onAdded() }
                     }
                 },
                 enabled = address.isNotBlank() && username.isNotBlank() && password.isNotBlank(),

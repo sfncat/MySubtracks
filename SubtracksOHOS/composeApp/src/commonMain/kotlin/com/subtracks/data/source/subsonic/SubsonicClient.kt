@@ -5,8 +5,9 @@ import com.subtracks.crypto.Md5
 import com.subtracks.platform.HttpTransport
 import com.subtracks.platform.LogLevel
 import com.subtracks.platform.StreamSource
+import com.subtracks.platform.StreamingXmlParser
 import com.subtracks.platform.platformLog
-import kotlin.concurrent.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.random.Random
 
 open class SubsonicException(
@@ -39,14 +40,14 @@ class SubsonicClient(
             add("v" to API_VERSION)
             add("c" to CLIENT)
             add("u" to username)
-            if (tokenAuth.value) {
+            if (tokenAuth.load()) {
                 val salt = randomSalt()
                 add("s" to salt)
                 add("t" to Md5.hex(password + salt))
             } else {
                 add("p" to password)
             }
-            addAll(params)
+            params.forEach { add(it.key to it.value) }
         }
         return query.joinToString("&", prefix = "$normalizedBase/rest/$method.view?") { (key, value) ->
             "${urlEncode(key)}=${urlEncode(value)}"
@@ -57,7 +58,7 @@ class SubsonicClient(
         method: String,
         params: Map<String, String> = emptyMap(),
     ) {
-        stream(method, params) { SubsonicXml.readStatus(it) }
+        stream(method, params) { SubsonicXml(StreamingXmlParser()).readStatus(it) }
     }
 
     suspend fun <T> stream(
@@ -66,7 +67,7 @@ class SubsonicClient(
         timeoutMs: Long? = null,
         body: (StreamSource) -> T,
     ): T {
-        val usedTokenAuth = tokenAuth.value
+        val usedTokenAuth = tokenAuth.load()
         return try {
             execute(method, params, timeoutMs, body)
         } catch (failure: SubsonicException) {
@@ -102,7 +103,7 @@ class SubsonicClient(
     }
 
     private suspend fun disableTokenAuth() {
-        if (tokenAuth.compareAndSet(true, false)) onTokenAuthUnsupported()
+        if (tokenAuth.compareAndSet(expectedValue = true, newValue = false)) onTokenAuthUnsupported()
     }
 
     companion object {

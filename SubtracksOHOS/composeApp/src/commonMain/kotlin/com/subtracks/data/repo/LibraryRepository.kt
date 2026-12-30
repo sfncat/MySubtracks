@@ -21,10 +21,7 @@ class LibraryRepository(
     suspend fun albumSongs(
         sourceId: Long,
         albumId: String,
-    ): List<Song> =
-        store.songs(sourceId)
-            .filter { it.albumId == albumId }
-            .sortedWith(compareBy<Song>({ it.disc ?: 0L }, { it.track ?: Long.MAX_VALUE }, { it.title }))
+    ): List<Song> = store.albumSongs(sourceId, albumId)
 
     suspend fun playlistSongs(
         sourceId: Long,

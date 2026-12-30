@@ -9,17 +9,18 @@ android-minSdk = "24"
 android-targetSdk = "36"
 kotlin = "2.2.21-0.3.0"
 composeMultiplatform = "1.9.2-0.3.0"
-composeMaterial3 = "1.9.0"
+composeMaterial3 = "1.9.2-0.2.4"
 kotlinxCoroutines = "1.10.2-0.3.0"
 atomicFu = "0.31.0-0.3.0"
 # AKInterop FFI plugin; keep paired with the CPF-KMP-CMP -0.3.0 toolchain line.
 # When upgrading to 2.2.21-1.x, bump akinterop to the matching 1.x release.
-akinterop = "0.3.0"
+akinterop = "0.5.0-09"
 
 [libraries]
 compose-multiplatform-export = { module = "org.jetbrains.compose.export:export", version.ref = "composeMultiplatform" }
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
 compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-ui-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "composeMultiplatform" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
 compose-material-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "composeMaterial3" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }

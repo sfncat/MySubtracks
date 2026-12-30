@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.toList
-import kotlin.concurrent.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicBoolean
 
 /**
  * Mirrors MySubtracks' SyncManager coalescing semantics: a request arriving while a sync is
@@ -38,13 +38,13 @@ class SyncManager(
     private val followUp = AtomicBoolean(false)
 
     suspend fun sync() {
-        if (!running.compareAndSet(false, true)) {
-            followUp.value = true
+        if (!running.compareAndSet(expectedValue = false, newValue = true)) {
+            followUp.store(true)
             return
         }
         try {
             do {
-                followUp.value = false
+                followUp.store(false)
                 _status.value = Status.Running
                 val result =
                     runCatching { performSync() }
@@ -54,9 +54,9 @@ class SyncManager(
                         onSuccess = { Status.Success },
                         onFailure = { Status.Failed(it.message ?: "Sync failed") },
                     )
-            } while (followUp.value)
+            } while (followUp.load())
         } finally {
-            running.value = false
+            running.store(false)
         }
     }
 

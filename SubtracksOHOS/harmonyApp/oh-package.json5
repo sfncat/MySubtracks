@@ -1,4 +1,5 @@
 {
+  "modelVersion": "5.0.0",
   "name": "subtracks-ohos",
   "version": "0.1.0",
   "description": "HarmonyOS client for Subsonic-compatible servers",

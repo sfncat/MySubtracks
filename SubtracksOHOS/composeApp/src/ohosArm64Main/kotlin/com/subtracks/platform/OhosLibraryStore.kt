@@ -161,30 +161,46 @@ class OhosLibraryStore : LibraryStore {
     override suspend fun songs(sourceId: Long): List<Song> {
         ensureSchema()
         return selectRows(table = SONGS, columns = SONG_COLUMNS, where = "sourceId = ?", args = listOf(sourceId)) { m ->
-            val artist = MiniJson.str(m, "artist")
-            Song(
-                sourceId = sourceId,
-                id = MiniJson.str(m, "id").orEmpty(),
-                albumId = MiniJson.str(m, "albumId"),
-                artistId = MiniJson.str(m, "artistId"),
-                title = MiniJson.str(m, "title").orEmpty(),
-                album = MiniJson.str(m, "album"),
-                artist = artist,
-                duration = MiniJson.lng(m, "duration"),
-                track = MiniJson.lng(m, "track"),
-                disc = MiniJson.lng(m, "disc"),
-                starred = MiniJson.lng(m, "starred"),
-                created = MiniJson.lng(m, "created") ?: 0L,
-                playCount = MiniJson.lng(m, "playCount") ?: 0L,
-                played = MiniJson.lng(m, "played"),
-                trackGain = MiniJson.flt(m, "trackGain"),
-                albumGain = MiniJson.flt(m, "albumGain"),
-                trackPeak = MiniJson.flt(m, "trackPeak"),
-                albumPeak = MiniJson.flt(m, "albumPeak"),
-                sortName = MiniJson.str(m, "sortName").orEmpty(),
-                artistSort = MiniJson.str(m, "artistSort") ?: artist.orEmpty(),
-            )
+            decodeSong(sourceId, m)
         }
+    }
+
+    override suspend fun albumSongs(sourceId: Long, albumId: String): List<Song> {
+        ensureSchema()
+        return selectRows(
+            table = SONGS,
+            columns = SONG_COLUMNS,
+            where = "sourceId = ? AND albumId = ?",
+            args = listOf(sourceId, albumId),
+        ) { m -> decodeSong(sourceId, m) }.sortedWith(
+            compareBy<Song>({ it.disc ?: 0L }, { it.track ?: Long.MAX_VALUE }, { it.title }),
+        )
+    }
+
+    private fun decodeSong(sourceId: Long, m: Map<String, Any?>): Song {
+        val artist = MiniJson.str(m, "artist")
+        return Song(
+            sourceId = sourceId,
+            id = MiniJson.str(m, "id").orEmpty(),
+            albumId = MiniJson.str(m, "albumId"),
+            artistId = MiniJson.str(m, "artistId"),
+            title = MiniJson.str(m, "title").orEmpty(),
+            album = MiniJson.str(m, "album"),
+            artist = artist,
+            duration = MiniJson.lng(m, "duration"),
+            track = MiniJson.lng(m, "track"),
+            disc = MiniJson.lng(m, "disc"),
+            starred = MiniJson.lng(m, "starred"),
+            created = MiniJson.lng(m, "created") ?: 0L,
+            playCount = MiniJson.lng(m, "playCount") ?: 0L,
+            played = MiniJson.lng(m, "played"),
+            trackGain = MiniJson.flt(m, "trackGain"),
+            albumGain = MiniJson.flt(m, "albumGain"),
+            trackPeak = MiniJson.flt(m, "trackPeak"),
+            albumPeak = MiniJson.flt(m, "albumPeak"),
+            sortName = MiniJson.str(m, "sortName").orEmpty(),
+            artistSort = MiniJson.str(m, "artistSort") ?: artist.orEmpty(),
+        )
     }
 
     override suspend fun playlists(sourceId: Long): List<Playlist> {
@@ -217,31 +233,7 @@ class OhosLibraryStore : LibraryStore {
             sql = sql,
             args = listOf(sourceId, playlistId),
             columns = SONG_COLUMNS,
-        ) { m ->
-            val artist = MiniJson.str(m, "artist")
-            Song(
-                sourceId = sourceId,
-                id = MiniJson.str(m, "id").orEmpty(),
-                albumId = MiniJson.str(m, "albumId"),
-                artistId = MiniJson.str(m, "artistId"),
-                title = MiniJson.str(m, "title").orEmpty(),
-                album = MiniJson.str(m, "album"),
-                artist = artist,
-                duration = MiniJson.lng(m, "duration"),
-                track = MiniJson.lng(m, "track"),
-                disc = MiniJson.lng(m, "disc"),
-                starred = MiniJson.lng(m, "starred"),
-                created = MiniJson.lng(m, "created") ?: 0L,
-                playCount = MiniJson.lng(m, "playCount") ?: 0L,
-                played = MiniJson.lng(m, "played"),
-                trackGain = MiniJson.flt(m, "trackGain"),
-                albumGain = MiniJson.flt(m, "albumGain"),
-                trackPeak = MiniJson.flt(m, "trackPeak"),
-                albumPeak = MiniJson.flt(m, "albumPeak"),
-                sortName = MiniJson.str(m, "sortName").orEmpty(),
-                artistSort = MiniJson.str(m, "artistSort") ?: artist.orEmpty(),
-            )
-        }
+        ) { m -> decodeSong(sourceId, m) }
     }
 
     private suspend fun <T> replaceRows(
@@ -264,15 +256,26 @@ class OhosLibraryStore : LibraryStore {
         }
         val insertSql = "INSERT OR REPLACE INTO $table (${columns.joinToString(", ") { it.name }}) VALUES ($placeholders)"
         executeBatch(header)
-        rows.chunked(BATCH_SIZE).forEach { batch ->
-            executeBatch(batch.map { row -> Statement(insertSql, values(row)) })
+        val pending = ArrayList<Statement>()
+        var pendingChars = 0
+        for (row in rows) {
+            val statement = Statement(insertSql, values(row))
+            val statementChars = statement.sql.length + MiniJson.stringify(statement.args).length + 64
+            if (pending.isNotEmpty() && pendingChars + statementChars > MAX_PAYLOAD_CHARS) {
+                executeBatch(pending)
+                pending.clear()
+                pendingChars = 0
+            }
+            pending += statement
+            pendingChars += statementChars
         }
+        if (pending.isNotEmpty()) executeBatch(pending)
     }
 
     private suspend fun executeBatch(statements: List<Statement>) {
         val payload = statements.map { mapOf("sql" to it.sql, "args" to it.args) }
         withOhosSqlite(
-            action = { services, sink -> services.sqliteExecBatch(MiniJson.stringify(payload), sink) },
+            action = { services, sink -> execSqliteBatch(services, MiniJson.stringify(payload), sink) },
             decode = { null },
         )
     }
@@ -320,7 +323,7 @@ class OhosLibraryStore : LibraryStore {
     )
 
     companion object {
-        private const val BATCH_SIZE = 500
+        private const val MAX_PAYLOAD_CHARS = 64_000
 
         private val ARTISTS = "artists"
         private val ALBUMS = "albums"

@@ -3,9 +3,9 @@ package com.subtracks.platform
 /** Minimal standard Base64 decoder for binary payloads crossing the AKInterop boundary. */
 internal object Base64Codec {
     private val DECODE = IntArray(128) { -1 }.apply {
-        for (i in 'A'..'Z') this[i.code] = i.code - 'A'
-        for (i in 'a'..'z') this[i.code] = i.code - 'a' + 26
-        for (i in '0'..'9') this[i.code] = i.code - '0' + 52
+        for (i in 'A'..'Z') this[i.code] = i.code - 'A'.code
+        for (i in 'a'..'z') this[i.code] = i.code - 'a'.code + 26
+        for (i in '0'..'9') this[i.code] = i.code - '0'.code + 52
         this['+'.code] = 62
         this['/'.code] = 63
     }

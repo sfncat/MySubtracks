@@ -6,7 +6,7 @@
 
 | Android 层 | 行数 | 移植方式 | 目标 |
 |---|---:|---|---|
-| `ui/`（Compose + Material3） | 15,029 | 按 MVP 主链路重写为 CMP 骨架，组件与导航对齐原结构 | `commonMain/ui/` |
+| `ui/`（Compose + Material3） | 15,029 | 当前仅按 MVP 主链路重写 5 页 CMP 骨架，尚未逐屏迁移 Android 完整界面（待办） | `commonMain/ui/` |
 | `data/repo/` | 3,872 | 剥离 Room Flow/Paging，保留队列/同步编排语义 | `commonMain/data/repo/` |
 | `playback/`（Media3 等） | 3,450 | 保留 `ReplayGain` 算法；播放器换成 `PlayerSink` + AVPlayer | `commonMain/playback/` + `ohosMain` |
 | `data/db/`（Room 3 + FTS5） | 3,313 | 仅取 Room schema v9 的 DDL 为 `Schema.kt`；DAO 换成 `LibraryStore` | `commonMain/data/db/Schema.kt` |
@@ -34,16 +34,18 @@
 
 ## 3. `expect/actual` 平台契约（8 对，全部配对）
 
-| 契约 | commonMain | ohosMain | androidMain |
+> 鸿蒙侧 `actual` 按依赖拆到两个源集：`ohosMain`（不依赖 cinterop）与 `ohosArm64Main`（依赖 FFI/NAPI/posix）。
+
+| 契约 | commonMain | 鸿蒙实现 | androidMain |
 |---|---|---|---|
-| `createHttpTransport()` | `Platform.kt` | `OhosHttpTransport`（httpGet/httpGetBytes） | `JvmHttpTransport` |
-| `createXmlParser()` | `Platform.kt` | `StreamingXmlParser` | SAX / StreamingXmlParser |
-| `createKeyValueStore()` | `Platform.kt` | `OhosKeyValueStore`（preferences） | `InMemoryKeyValueStore` |
-| `createLibraryStore()` | `Platform.kt` | `OhosLibraryStore`（relationalStore） | `InMemoryLibraryStore` |
-| `createPlayerSink()` | `Platform.kt` | `OhosPlayerSink`（AVPlayer + AVSession） | 日志占位 |
-| `decodeImageBitmap()` | `ImageCodec.kt` | Skiko `Image.makeFromEncoded` | `BitmapFactory` |
-| `platformLog()` | `Platform.kt` | println → 待绑 `@hilog` | println |
-| `epochSeconds()` | `Platform.kt` | 鸿蒙时间 API | `System.currentTimeMillis()` |
+| `createHttpTransport()` | `Platform.kt` | `OhosHttpTransport`（`ohosMain`，httpGet/httpGetBytes） | `JvmHttpTransport` |
+| `createXmlParser()` | `Platform.kt` | `StreamingXmlParser`（`commonMain`） | SAX / StreamingXmlParser |
+| `createKeyValueStore()` | `Platform.kt` | `OhosKeyValueStore`（`ohosMain`，preferences） | `InMemoryKeyValueStore` |
+| `createLibraryStore()` | `Platform.kt` | `OhosLibraryStore` + `OhosSqliteDirect`（`ohosArm64Main`，relationalStore） | `InMemoryLibraryStore` |
+| `createPlayerSink()` | `Platform.kt` | `OhosPlayerSink`（`ohosMain`，AVPlayer + AVSession） | 日志占位 |
+| `decodeImageBitmap()` | `ImageCodec.kt` | Skiko `Image.makeFromEncoded`（`ohosMain`） | `BitmapFactory` |
+| `platformLog()` | `Platform.kt` | println（由 HiLog 捕获，待绑 `@hilog`） | println |
+| `epochSeconds()` | `Platform.kt` | `platform.posix.time(null)`（`ohosArm64Main`） | `System.currentTimeMillis()` |
 
 ## 4. AKInterop 双向 FFI 契约
 
@@ -71,22 +73,27 @@
 - `eventJson`: `{"type":"state"|"progress"|"error"|"command", ...}`
 - `bodyBase64`: 封面二进制响应的 base64
 
-## 5. 关键实现约束
+**大载荷 UTF-8 直调**：SQLite 批次等大 JSON 不能走默认的 UTF-16 `toArkString` 路径（真机会崩溃），`OhosSqliteDirect.kt` 通过 `FFIProxy_OhosPlatformServices.jsObject` + `tsfnRegister.callSyncSafe` 直接调用 `napi_create_string_utf8`。
+
+## 5. 关键实现约束（含真机修复）
 
 1. **不阻塞 ArkTS 线程**：所有平台能力为 `suspend` + 回调；每个 ArkTS 方法在任何路径都必调 Sink 一次，防协程悬挂。
-2. **SQLite 写串行**：`withOhosSqlite` 用独立 `Mutex` 串行化批量写入；`replace*` 先 `INSERT OR IGNORE INTO sources` 满足外键，再 `DELETE + 500 行 INSERT OR REPLACE`，每批一个事务；FTS5 trigram 表建表失败仅告警降级，MVP 搜索走基表内存过滤。
-3. **AVPlayer 状态机**：`idle` 下先注册 `stateChange`/`error` 再赋 `url`；`initialized→prepare()`、`prepared→play()`、`error/stopped→reset()`；`generation` 计数防快速切歌竞态；`audioRendererInfo` MUSIC 流 + `audioInterrupt` 焦点处理。
-4. **后台长时任务**：`playing` 时申请 `AUDIO_PLAYBACK`，`paused/stopped/completed/error` 及音频打断时取消；`requestBackgroundTask` 串行化请求，`continuousTaskCancel` 监听同步本地标志；`module.json5` 已声明 `backgroundModes: ["audioPlayback"]` 与 `KEEP_BACKGROUND_RUNNING` 权限。
-5. **明文 HTTP**：内网 Subsonic 常为 `http://`，`module.json5` 通过 `network_security_config` 指向 `network_config.json` 放行明文。
+2. **主线程 Handler**：`registerAkInterop` 必须调用 `kotlinx.coroutines.initMainHandler(env)`，否则点击输入框会因 `CheckThread: ecma_vm cannot run in multi-thread` 闪退。
+3. **SQLite 写串行**：`withOhosSqlite` 用独立 `Mutex` 串行化批量写入；`replace*` 先 `INSERT OR IGNORE INTO sources` 满足外键，再 `DELETE + 500 行 INSERT OR REPLACE`，每批一个事务；FTS5 trigram 表建表失败仅告警降级，MVP 搜索走基表内存过滤。`albumSongs` 直接按 albumId SQL 查询，不再全表拉歌曲后过滤。
+4. **UTF-8 全链路**：`StreamingXmlParser` 按字节解码 UTF-8（`consumeUtf8` + `appendCodePoint`）、支持数字实体、自闭合根标签与闭合标签深度正确；`MiniJson` 将 `>= 0x7F` 转义为 `\uXXXX`。
+5. **AVPlayer 状态机**：`idle` 下先注册 `stateChange`/`error` 再赋 `url`；`initialized` 状态回调内设置 `audioRendererInfo`（过早设置报 5400102）后再 `prepare()`；`prepared→play()`、`error/stopped→reset()`；`generation` 计数防快速切歌竞态；`audioInterrupt` 焦点处理。
+6. **流地址解析**：URL 前缀规范为小写 `http`/`https`；播放前用 HEAD 请求检查 `X-Accel-Redirect`（MusicTagWeb 等返回空包体 + 该头），存在时拼接 origin + 头路径得到可直接播放的媒体地址，否则沿用原 URL。
+7. **系统返回键**：Compose 经 `androidx.compose.ui.backhandler.BackHandler` 处理路由回退（专辑→列表，设置→列表，正在播放→上一页），`Index.ets` 的 `onBackPress` 透传给 CPF 控制器。
+8. **后台长时任务**：`playing` 时申请 `AUDIO_PLAYBACK`，`paused/stopped/completed/error` 及音频打断时取消；`requestBackgroundTask` 串行化请求，`continuousTaskCancel` 监听同步本地标志；`module.json5` 已声明 `backgroundModes: ["audioPlayback"]` 与 `KEEP_BACKGROUND_RUNNING` 权限。
+9. **明文 HTTP**：内网 Subsonic 常为 `http://`，`module.json5` 通过 `network_security_config` 指向 `network_config.json` 放行明文。
 
-## 6. 仍待补 / 编译期核对
+## 6. 仍待补
 
 | 项 | 说明 |
 |---|---|
-| `Index.ets` 占位壳 | 需在 CMP 宿主组件生成后替换 |
-| `EntryAbility` 生命周期转发 | `onPageShow/onPageHide` 需向 fusion-renderer 透传 |
+| 完整 UI 迁移 | 以 Android `app/src/main/kotlin/com/subtracks/ui`（约 50 文件 / 62 万字符）为基准替换 5 页 MVP 骨架：主题、字符串、Home/Library/Search/Downloads/Settings/Artist/Album/Playlist/Queue/NowPlaying，以及 Room/Paging、Media3、Coil 等 Android 专属层 |
 | `platformLog` → `@hilog` | 当前 println（K/N stdout 由 HiLog 捕获） |
 | `isMeteredNetwork()` | 当前 false，待接 `@ohos.net.connection` |
 | `SyncManager` 全量替换 | 当前整表 replace，待换为 diff upsert+prune |
-| AKInterop 版本配对 | `akinterop = "0.3.0"` 与 `-0.3.0` 工具链；`initMainHandler`/`OhosFFIContext` 包名以生成的 runtime 为准 |
-| Skiko 符号 | `ImageCodec.ohos.kt` 依赖 `org.jetbrains.skia.Image` 与 `toComposeImageBitmap`，需确认 `ohosSkikoVersion` 对应 klib 导出 |
+| `entry/libs/libkn.so` 分发 | 当前为本地构建产物（约 75 MB，已 gitignore）；接入 CI 或在文档中约定构建步骤 |
+| 签名配置 | `harmonyApp/build-profile.json5` 的签名路径/口令为本机 DevEco 自动签名配置，不应提交；换机需重新自动签名 |

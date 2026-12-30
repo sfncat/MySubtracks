@@ -1,0 +1,14 @@
+.hvigor/
+.idea/
+.cxx/
+build/
+entry/build/
+entry/libs/
+entry/oh_modules/
+oh_modules/
+.cache/
+.sign/
+.clang-tidy
+.clangd
+local.properties
+oh-package-lock.json5

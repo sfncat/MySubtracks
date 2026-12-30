@@ -108,6 +108,7 @@ interface LibraryStore {
     suspend fun artists(sourceId: Long): List<com.subtracks.data.model.Artist>
     suspend fun albums(sourceId: Long): List<com.subtracks.data.model.Album>
     suspend fun songs(sourceId: Long): List<com.subtracks.data.model.Song>
+    suspend fun albumSongs(sourceId: Long, albumId: String): List<com.subtracks.data.model.Song>
     suspend fun playlists(sourceId: Long): List<com.subtracks.data.model.Playlist>
     suspend fun playlistSongs(sourceId: Long, playlistId: String): List<com.subtracks.data.model.Song>
 }

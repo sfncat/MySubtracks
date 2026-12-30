@@ -15,7 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.unit.dp
 import com.subtracks.di.AppContainer
 import com.subtracks.platform.LogLevel
@@ -29,6 +31,7 @@ import com.subtracks.ui.theme.SubtracksTheme
 
 private enum class Route { Library, Settings, AddServer, AlbumDetail, NowPlaying }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun App(container: AppContainer) {
     SubtracksTheme {
@@ -44,7 +47,21 @@ fun App(container: AppContainer) {
         }
         val activeConfig = container.sourceRepository.activeConfig()
         var route by remember { mutableStateOf(if (activeConfig == null) Route.AddServer else Route.Library) }
+        var previousRoute by remember { mutableStateOf(Route.Library) }
         var selectedAlbumId by remember { mutableStateOf<String?>(null) }
+        val openNowPlaying = {
+            previousRoute = route
+            route = Route.NowPlaying
+        }
+        BackHandler(enabled = route != Route.Library) {
+            route = when (route) {
+                Route.AlbumDetail -> Route.Library
+                Route.Settings -> Route.Library
+                Route.AddServer -> if (activeConfig != null) Route.Library else Route.AddServer
+                Route.NowPlaying -> previousRoute
+                Route.Library -> Route.Library
+            }
+        }
 
         when (route) {
             Route.AddServer -> {
@@ -74,7 +91,7 @@ fun App(container: AppContainer) {
                         route = Route.AlbumDetail
                     },
                     onOpenSettings = { route = Route.Settings },
-                    onOpenNowPlaying = { route = Route.NowPlaying },
+                    onOpenNowPlaying = openNowPlaying,
                 )
             }
             Route.AlbumDetail -> {
@@ -88,7 +105,7 @@ fun App(container: AppContainer) {
                     sourceId = activeConfig?.id ?: 0L,
                     albumId = albumId,
                     onBack = { route = Route.Library },
-                    onOpenNowPlaying = { route = Route.NowPlaying },
+                    onOpenNowPlaying = openNowPlaying,
                 )
             }
             Route.NowPlaying -> {
@@ -96,7 +113,9 @@ fun App(container: AppContainer) {
                     controller = container.playbackController,
                     coverArtLoader = container.coverArtLoader,
                     sourceId = activeConfig?.id ?: 0L,
-                    onBack = { route = Route.Library },
+                    onBack = {
+                        route = if (previousRoute == Route.NowPlaying) Route.Library else previousRoute
+                    },
                 )
             }
         }

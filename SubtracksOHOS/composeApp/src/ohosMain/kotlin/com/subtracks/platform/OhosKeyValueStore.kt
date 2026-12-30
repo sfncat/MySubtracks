@@ -35,9 +35,10 @@ class OhosKeyValueStore : KeyValueStore {
         )
     }
 
-    override suspend fun remove(key: String) =
+    override suspend fun remove(key: String) {
         withOhosPrefs(
             action = { services, sink -> services.prefsRemove(key, sink) },
             decode = { null },
         )
+    }
 }

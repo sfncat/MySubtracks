@@ -4,23 +4,25 @@
 
 > 结论：**不存在 Kotlin/Compose → ArkTS 的一键转换工具**。本工程走 CPF-KMP-CMP 的 `ohosArm64` 原生编译路线（Kotlin/Native → `libkn.so` + Skiko 渲染），是目前复用率最高、最接近「直接转换」的可行路径。
 
-## 现状（2026-12-28）
+## 现状（2026-12-30）
 
-- 75 个文件、49 个 Kotlin 文件约 5,378 行，纯 Kotlin 协议/算法/模型高保真移植自 Android 版。
-- **5 个系统接入点已写成可运行实现**（HTTP、SQLite、Preferences、Player、CoverArt），全部走 AKInterop 异步回调，不阻塞 ArkTS UI 线程。
-- 已完成静态校验（括号平衡、平台隔离、8 对 `expect/actual`、13 个服务方法与 5 个 Sink 两端签名、JSON/JSON5 语法）。
-- **未做编译验证**：本机仅 JDK 21，无 DevEco Studio / OHOS SDK / 鸿蒙真机。编译需在 Windows/macOS 机器上完成。
+- 已在 Windows + DevEco Studio 26 上完成 `libkn.so` 与 HAP 构建，并在 HarmonyOS 真机（HUAWEI MatePad Mini）验证通过。
+- 已验证链路：自动签名安装 → Compose 界面渲染 → 添加服务器 → 同步（约 1 万专辑 / 3.4 万歌曲）→ 专辑列表与详情 → 中文显示正常 → AVPlayer 播放（含 MusicTagWeb 的 `X-Accel-Redirect` 流地址解析）→ 系统返回键回退。
+- 当前 UI 仍为 5 页 MVP 骨架（Library / AlbumDetail / NowPlaying / Settings / AddServer），尚未按 Android 版逐屏迁移完整界面。
+- 5 个系统接入点已可运行（HTTP、SQLite、Preferences、Player、CoverArt），走 AKInterop 异步回调，不阻塞 ArkTS UI 线程。
+- 关键修复：`akinterop` 升至 `0.5.0-09`；`ohosArm64Main` 源集承载 FFI/Native 实现；`initMainHandler(env)` 修复输入框崩溃；XML/JSON 全链路 UTF-8（流式解析器、MiniJson 转义、SQLite 直调 `napi_create_string_utf8`）；流式解析闭合标签深度修复；`albumSongs` 改为直接查询；AVPlayer 状态与流地址修复；`BackHandler` 接入系统返回键。
 
 ## 目录结构
 
 | 路径 | 内容 |
 |---|---|
-| `settings.gradle.kts` / `gradle/libs.versions.toml` | CPF-KMP-CMP 适配版仓库 `maven.eazytec-cloud.com`，Kotlin `2.2.21-0.3.0`、CMP `1.9.2-0.3.0`、coroutines `1.10.2-0.3.0`、akinterop `0.3.0` |
-| `composeApp/build.gradle.kts` | `androidTarget` + `ohosArm64()`，产出 `libkn.so` 并导出 `libkn_api.h` / `ffi_export.d.ts` |
+| `settings.gradle.kts` / `gradle/libs.versions.toml` | CPF-KMP-CMP 适配版仓库 `maven.eazytec-cloud.com`，Kotlin `2.2.21-0.3.0`、CMP `1.9.2-0.3.0`、coroutines `1.10.2-0.3.0`、akinterop `0.5.0-09`、ui-backhandler `1.9.2-0.3.0` |
+| `composeApp/build.gradle.kts` | `androidTarget` + `ohosArm64()`，产出 `libkn.so` 并导出 `libkn_api.h` / `ffi_export.d.ts`；fusion-renderer 系统库与 `skikobridge` 链接 |
 | `composeApp/src/commonMain` | 领域模型、Subsonic 协议层、纯 Kotlin 流式 XML 解析器、同步/播放编排、CMP 界面、封面 LRU 缓存 |
-| `composeApp/src/ohosMain` | 6 个平台契约的鸿蒙实现 + `OhosBridge` AKInterop 契约 + `MainArkUIViewController` / `AkInteropEntry` 宿主入口 |
+| `composeApp/src/ohosMain` | `OhosBridge` AKInterop 契约、HTTP/Preferences/Player 实现、`MainArkUIViewController` |
+| `composeApp/src/ohosArm64Main` | Native 专属实现：`AkInteropEntry`（NAPI 导出 / `initMainHandler`）、`OhosLibraryStore` + `OhosSqliteDirect`、`Platform.ohos.kt` |
 | `composeApp/src/androidMain` | 同契约的 JVM 参考实现（HttpURLConnection / SAX / BitmapFactory），便于脱离 DevEco 验证协议层 |
-| `harmonyApp` | DevEco Stage 壳工程：`EntryAbility.ets`、`Index.ets`、`OhosPlatformBridge.ets`、`OhosPlayerBridge.ets`、NAPI `napi_init.cpp`、权限与明文 HTTP 配置 |
+| `harmonyApp` | DevEco Stage 壳工程：`EntryAbility.ets`、`Index.ets`、`OhosPlatformBridge.ets`、`OhosPlayerBridge.ets`、NAPI `napi_init.cpp`、权限与明文 HTTP 配置、签名配置 |
 
 ## 已实现的平台接入点
 
@@ -36,21 +38,20 @@
 | 封面解码 | Skiko `org.jetbrains.skia.Image` | `ImageCodec.ohos.kt` + `CoverArtLoader`（LRU 96） | 已实现 |
 | hilog / 通知 / 网络类型 | `@hilog` / `notificationManager` / `@ohos.net.connection` | `platformLog` 目前 println；`isMeteredNetwork()` 暂返回 false | 待补 |
 
-## 构建与编译（在 Windows/macOS 执行）
+## 构建与编译（Windows + DevEco Studio）
 
-前置：DevEco Studio 6.0+（API 17+）、JDK 21、Android Studio（含 KMP OHOS Support 插件）。
+前置：DevEco Studio 26+、HarmonyOS SDK、JDK 21，并把 DevEco 自带 node 加入 PATH。
 
-1. 在 `local.properties` 配 DevEco SDK 路径：`local.deveco.path=<DevEco Studio 安装目录>`。
-2. `./gradlew publishDebugBinariesToHarmonyApp` —— 生成 `libkn.so` 与 `ffi_export.d.ts` 到 `harmonyApp/entry/libs/arm64-v8a` 与 `cpp/types/libentry/`。
-3. DevEco 打开 **`harmonyApp`**（不是仓库根目录），对 `entry` 自动签名（同时勾选 Support HarmonyOS + Automatically generate signature）。
-4. 将 `harmonyApp/entry/src/main/ets/pages/Index.ets` 的占位壳替换为生成的 CMP/ArkUI 宿主组件，构建 HAP。
-5. `hdc install entry/build/default/outputs/default/entry-default-signed.hap` 安装到真机。
+1. 在 `SubtracksOHOS/local.properties` 配 DevEco SDK 路径：`local.deveco.path=<DevEco Studio 安装目录>`。
+2. 在 `SubtracksOHOS` 执行 `gradlew copyFfiSoDebug` —— 生成 `libkn.so`（约 75 MB）到 `harmonyApp/entry/libs/arm64-v8a` 与 `ffi_export.d.ts` 到 `cpp/types/libentry/`（`entry/libs/` 已 gitignore，不入库）。
+3. 在 `harmonyApp` 用 DevEco 自动签名（`build-profile.json5` 的签名路径为本机配置，勿提交），`devecocli build` 构建 HAP。
+4. `devecocli run --skip-build --device <序列号>` 安装启动真机。
 
-**版本配对重点检查（本机无法验证）**：
-- `akinterop = "0.3.0"` 是否与当前 `-0.3.0` 工具链匹配；若升级到 `2.2.21-1.x`，同步把 akinterop 升到 `1.x`。
-- `initMainHandler` / `OhosFFIContext` 的实际包名以生成的 `akinterop-runtime` 为准。
-- `ImageCodec.ohos.kt` 依赖 `org.jetbrains.skia.Image` 与 `androidx.compose.ui.graphics.toComposeImageBitmap`，需确认 `ohosSkikoVersion` 对应 klib 已导出这两个符号。
+**版本配对注意**：
+- `akinterop = "0.5.0-09"` 与当前 `2.2.21-0.3.0` 工具链匹配；升级到 `2.2.21-1.x` 时同步调整。
+- fusion-renderer 需链接 `native_drawing`、`icu`、`image_source`、`pixelmap`、`native_window`、`ace_napi.z`、`hilog_ndk.z`、`hitrace_ndk.z`、`uv`、`unwind` 与 `harmonyApp/entry/oh_modules/@cpf-kmp-cmp/compose/libs/arm64-v8a/libskikobridge.so`。
+- 宿主入口 `napi_init.cpp` 通过 `dlopen(libkn.so)` 获取 `org_cpf_kotlin_akinterop_register`，并调用 `androidx_compose_ui_arkui_init` 初始化渲染。
 
-**首测建议**：添加服务器 → 杀进程重启 → 服务器与设置仍在（验证 `flush` 落盘与 `initialize()` 时序）→ 同步 → 播放 → 熄屏后台续播 → 封面显示。
+**已测流程**：添加服务器 → 杀进程重启（配置仍在）→ 同步 → 专辑/歌曲列表（中文正常）→ 播放 → 系统返回/应用内 Back。
 
 详细逐文件迁移映射与 FFI 契约见 [`docs/MIGRATION.md`](docs/MIGRATION.md)。

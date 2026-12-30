@@ -6,6 +6,6 @@
   "author": "",
   "license": "GPL-3.0-only",
   "dependencies": {
-    "@cpf-kmp-cmp/compose": "^0.3.0"
+    "@cpf-kmp-cmp/compose": "1.9.2-0.3.0"
   }
 }

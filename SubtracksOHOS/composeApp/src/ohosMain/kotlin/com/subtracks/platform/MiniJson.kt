@@ -18,7 +18,7 @@ internal object MiniJson {
         buildString { appendValue(this, value) }
 
     fun asMap(value: Any?): Map<String, Any?>? =
-        value as? Map<*, *>?.let { raw ->
+        (value as? Map<*, *>)?.let { raw ->
             raw.entries.associate { (k, v) -> k.toString() to v }
         }
 
@@ -120,7 +120,7 @@ internal object MiniJson {
                 '\r' -> out.append("\\r")
                 '\t' -> out.append("\\t")
                 else ->
-                    if (ch.code < 0x20) {
+                    if (ch.code < 0x20 || ch.code >= 0x7F) {
                         out.append("\\u")
                         out.append(ch.code.toString(16).padStart(4, '0'))
                     } else {

@@ -3,6 +3,7 @@ import { audio } from '@kit.AudioKit';
 import { avSession } from '@kit.AVSessionKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { media } from '@kit.MediaKit';
+import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
@@ -13,6 +14,15 @@ const SESSION_TAG: string = 'Subtracks';
 /** Shape mirrors Kotlin @KNExportInterface OhosPlayerEventSink. */
 export interface OhosPlayerEventSink {
   onEvent(eventJson: string): void;
+}
+
+interface PlayerBridgeEvent {
+  type: string;
+  state?: string;
+  positionMs?: number;
+  durationMs?: number;
+  message?: string;
+  command?: string;
 }
 
 /**
@@ -45,7 +55,7 @@ export class OhosPlayerBridge {
       backgroundTaskManager.on('continuousTaskCancel', (_info: backgroundTaskManager.ContinuousTaskCancelInfo) => {
         this.backgroundTaskActive = false;
       });
-    } catch (failure: BusinessError) {
+    } catch (failure) {
       hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'continuousTaskCancel listen: %{public}s', String(failure));
     }
   }
@@ -96,28 +106,27 @@ export class OhosPlayerBridge {
     const gen: number = ++this.generation;
     this.positionMs = 0;
     this.durationMs = 0;
-    this.currentAssetId = streamUrl;
+    const normalizedUrl: string = this.normalizeStreamUrl(streamUrl);
+    this.currentAssetId = normalizedUrl;
 
-    this.teardownPlayer()
-      .then(() => media.createAVPlayer())
-      .then(async (player: media.AVPlayer) => {
+    this.resolveStreamUrl(normalizedUrl)
+      .then((resolvedUrl: string) => {
         if (gen !== this.generation) {
-          await player.release();
           return;
         }
-        this.avPlayer = player;
-        this.registerPlayerCallbacks(player, gen, title, artist ?? '', coverUrl ?? '');
-        // StreamUsage.MUSIC follows system audio focus policy; set before url to avoid focus mismatch.
-        try {
-          player.audioRendererInfo = {
-            usage: audio.StreamUsage.STREAM_USAGE_MUSIC,
-            rendererFlags: 0,
-          };
-        } catch (failure: BusinessError) {
-          hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'audioRendererInfo: %{public}s', String(failure));
-        }
-        // Assigning url moves AVPlayer to 'initialized'; stateChange callback drives prepare().
-        player.url = streamUrl;
+        this.currentAssetId = resolvedUrl;
+        return this.teardownPlayer()
+          .then(() => media.createAVPlayer())
+          .then(async (player: media.AVPlayer) => {
+            if (gen !== this.generation) {
+              await player.release();
+              return;
+            }
+            this.avPlayer = player;
+            this.registerPlayerCallbacks(player, gen, title, artist ?? '', coverUrl ?? '');
+            // Assigning url moves AVPlayer to 'initialized'; stateChange callback drives prepare().
+            player.url = resolvedUrl;
+          });
       })
       .catch((failure: BusinessError) => {
         if (gen !== this.generation) {
@@ -126,6 +135,56 @@ export class OhosPlayerBridge {
         hilog.error(PLAYER_DOMAIN, PLAYER_TAG, 'createAVPlayer failed: %{public}s', failure.message ?? String(failure));
         this.emitError(failure.message ?? String(failure));
       });
+  }
+
+  /**
+   * Servers such as MusicTagWeb answer /rest/stream with an X-Accel-Redirect header and an empty
+   * body (intended for an nginx front end). Resolve that header to a directly playable URL so
+   * AVPlayer receives real audio bytes; normal servers without the header keep the original URL.
+   */
+  private resolveStreamUrl(streamUrl: string): Promise<string> {
+    return new Promise<string>((resolve: (url: string) => void) => {
+      const request = http.createHttp();
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.HEAD,
+        connectTimeout: 5000,
+        readTimeout: 5000,
+      };
+      request.request(streamUrl, options, (err: BusinessError, data: http.HttpResponse) => {
+        try {
+          if (!err && data !== undefined && data.header !== undefined) {
+            const headers: Record<string, string> = data.header as Record<string, string>;
+            const accel: string | undefined = headers['x-accel-redirect'] ?? headers['X-Accel-Redirect'];
+            if (accel !== undefined && accel.startsWith('/')) {
+              const match: RegExpExecArray | null = /^https?:\/\/[^/]+/i.exec(streamUrl);
+              if (match !== null) {
+                const resolved: string = match[0] + accel;
+                hilog.info(PLAYER_DOMAIN, PLAYER_TAG, 'resolved X-Accel-Redirect: %{public}s', resolved);
+                request.destroy();
+                resolve(resolved);
+                return;
+              }
+            }
+          }
+        } catch (failure) {
+          hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'resolve stream: %{public}s', String(failure));
+        }
+        request.destroy();
+        resolve(streamUrl);
+      });
+    });
+  }
+
+  private normalizeStreamUrl(streamUrl: string): string {
+    const trimmed: string = streamUrl.trim();
+    const lower: string = trimmed.toLowerCase();
+    if (lower.startsWith('http://')) {
+      return 'http://' + trimmed.substring(7);
+    }
+    if (lower.startsWith('https://')) {
+      return 'https://' + trimmed.substring(8);
+    }
+    return trimmed;
   }
 
   pause(): void {
@@ -167,12 +226,12 @@ export class OhosPlayerBridge {
     this.sink = undefined;
   }
 
-  private guardPlayer(action: string, invoke: (player: media.AVPlayer) => Promise<void>): void {
+  private guardPlayer(action: string, invoke: (player: media.AVPlayer) => Promise<void> | void): void {
     const player = this.avPlayer;
     if (player === undefined) {
       return;
     }
-    invoke(player).catch((failure: BusinessError) => {
+    Promise.resolve(invoke(player)).catch((failure: BusinessError) => {
       hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, '%{public}s: %{public}s', action, failure.message ?? String(failure));
       this.emitError(`${action}: ${failure.message ?? String(failure)}`);
     });
@@ -188,7 +247,7 @@ export class OhosPlayerBridge {
       if (player.state !== 'released') {
         await player.release();
       }
-    } catch (failure: BusinessError) {
+    } catch (failure) {
       hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'release: %{public}s', String(failure));
     }
   }
@@ -207,6 +266,15 @@ export class OhosPlayerBridge {
       }
       switch (state) {
         case 'initialized':
+          // audioRendererInfo is only writable once the player is initialized (after url is set).
+          try {
+            player.audioRendererInfo = {
+              usage: audio.StreamUsage.STREAM_USAGE_MUSIC,
+              rendererFlags: 0,
+            };
+          } catch (failure) {
+            hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'audioRendererInfo: %{public}s', String(failure));
+          }
           player.prepare().catch((failure: BusinessError) => this.emitError(`prepare: ${failure.message ?? String(failure)}`));
           break;
         case 'prepared':
@@ -259,7 +327,7 @@ export class OhosPlayerBridge {
       this.emitError(`AVPlayer ${err.code}: ${err.message}`);
       try {
         player.reset();
-      } catch (failure: BusinessError) {
+      } catch (failure) {
         hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'reset after error: %{public}s', String(failure));
       }
     });
@@ -367,31 +435,39 @@ export class OhosPlayerBridge {
       });
   }
 
-  private emitEvent(event: Record<string, string | number>): void {
+  private emitEvent(event: PlayerBridgeEvent): void {
     const sink = this.sink;
     if (sink === undefined) {
       return;
     }
     try {
       sink.onEvent(JSON.stringify(event));
-    } catch (failure: BusinessError) {
+    } catch (failure) {
       hilog.error(PLAYER_DOMAIN, PLAYER_TAG, 'event callback: %{public}s', String(failure));
     }
   }
 
   private emitState(state: string): void {
-    this.emitEvent({ type: 'state', state: state });
+    const event: PlayerBridgeEvent = { type: 'state', state: state };
+    this.emitEvent(event);
   }
 
   private emitProgress(): void {
-    this.emitEvent({ type: 'progress', positionMs: this.positionMs, durationMs: this.durationMs });
+    const event: PlayerBridgeEvent = {
+      type: 'progress',
+      positionMs: this.positionMs,
+      durationMs: this.durationMs,
+    };
+    this.emitEvent(event);
   }
 
   private emitError(message: string): void {
-    this.emitEvent({ type: 'error', message: message });
+    const event: PlayerBridgeEvent = { type: 'error', message: message };
+    this.emitEvent(event);
   }
 
   private emitCommand(command: string): void {
-    this.emitEvent({ type: 'command', command: command });
+    const event: PlayerBridgeEvent = { type: 'command', command: command };
+    this.emitEvent(event);
   }
 }
