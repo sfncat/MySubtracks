@@ -32,3 +32,4 @@ export interface OhosPlatformServices {
 }
 
 export function installOhosPlatformServices(services: OhosPlatformServices): void;
+export function handleBackNavigation(): number;

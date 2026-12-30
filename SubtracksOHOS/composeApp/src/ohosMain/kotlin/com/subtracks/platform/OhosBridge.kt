@@ -100,6 +100,14 @@ fun installOhosPlatformServices(services: OhosPlatformServices) {
     installedServices = services
 }
 
+/** Called by ArkTS Index.onBackPress before falling back to the system default. */
+@KNExportFunction
+fun handleBackNavigation(): Int {
+    val result = if (com.subtracks.ui.BackNavigation.handler?.invoke() == true) 1 else 0
+    platformLog(LogLevel.Info, "back", "handleBackNavigation result=$result")
+    return result
+}
+
 internal fun platformServices(): OhosPlatformServices =
     installedServices ?: error("OhosPlatformServices not installed; call installOhosPlatformServices from EntryAbility")
 

@@ -1,5 +1,6 @@
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose';
-import { MainArkUIViewController } from 'libentry.so';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import kn, { MainArkUIViewController } from 'libentry.so';
 
 @Entry
 @Component
@@ -27,6 +28,11 @@ struct Index {
   }
 
   onBackPress(): boolean | void {
+    const handled: number = kn.handleBackNavigation();
+    hilog.info(0x0000, 'SubtracksBack', 'onBackPress handled=%{public}d', handled);
+    if (handled === 1) {
+      return true;
+    }
     return this.controller.onBackPress();
   }
 }

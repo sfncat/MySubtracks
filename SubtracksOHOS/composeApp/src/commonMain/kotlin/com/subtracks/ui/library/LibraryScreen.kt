@@ -1,6 +1,5 @@
 package com.subtracks.ui.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subtracks.data.model.Album
@@ -50,6 +48,7 @@ fun LibraryScreen(
     container: AppContainer,
     sourceId: Long,
     onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNowPlaying: () -> Unit,
 ) {
@@ -125,9 +124,10 @@ fun LibraryScreen(
                                     .clickable { onOpenAlbum(album.id) },
                             ) {
                                 Column(Modifier.padding(8.dp)) {
-                                    Box(
-                                        Modifier.fillMaxWidth().height(120.dp)
-                                            .background(Color(0xFF2B2930))
+                                    AlbumCover(
+                                        container = container,
+                                        sourceId = sourceId,
+                                        coverArt = album.coverArt,
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
@@ -154,7 +154,9 @@ fun LibraryScreen(
                         items(artists, key = { it.id }) { artist ->
                             Text(
                                 artist.name,
-                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { onOpenArtist(artist.id) }
+                                    .padding(10.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                         }

@@ -7,10 +7,10 @@
 ## 现状（2026-12-30）
 
 - 已在 Windows + DevEco Studio 26 上完成 `libkn.so` 与 HAP 构建，并在 HarmonyOS 真机（HUAWEI MatePad Mini）验证通过。
-- 已验证链路：自动签名安装 → Compose 界面渲染 → 添加服务器 → 同步（约 1 万专辑 / 3.4 万歌曲）→ 专辑列表与详情 → 中文显示正常 → AVPlayer 播放（含 MusicTagWeb 的 `X-Accel-Redirect` 流地址解析）→ 系统返回键回退。
-- 当前 UI 仍为 5 页 MVP 骨架（Library / AlbumDetail / NowPlaying / Settings / AddServer），尚未按 Android 版逐屏迁移完整界面。
+- 已验证链路：自动签名安装 → Compose 界面渲染 → 添加服务器 → 同步（约 1 万专辑 / 3.4 万歌曲）→ 专辑列表与详情（封面缩略图）→ 艺术家列表与详情 → 中文显示正常 → AVPlayer 播放（含 MusicTagWeb 的 `X-Accel-Redirect` 流地址解析）→ 系统返回键/侧滑回退。
+- 当前 UI 为 6 页 MVP 骨架（Library / AlbumDetail / ArtistDetail / NowPlaying / Settings / AddServer），尚未按 Android 版逐屏迁移完整界面。
 - 5 个系统接入点已可运行（HTTP、SQLite、Preferences、Player、CoverArt），走 AKInterop 异步回调，不阻塞 ArkTS UI 线程。
-- 关键修复：`akinterop` 升至 `0.5.0-09`；`ohosArm64Main` 源集承载 FFI/Native 实现；`initMainHandler(env)` 修复输入框崩溃；XML/JSON 全链路 UTF-8（流式解析器、MiniJson 转义、SQLite 直调 `napi_create_string_utf8`）；流式解析闭合标签深度修复；`albumSongs` 改为直接查询；AVPlayer 状态与流地址修复；`BackHandler` 接入系统返回键。
+- 关键修复：`akinterop` 升至 `0.5.0-09`；`ohosArm64Main` 源集承载 FFI/Native 实现；`initMainHandler(env)` 修复输入框崩溃；XML/JSON 全链路 UTF-8（流式解析器、MiniJson 转义、SQLite 直调 `napi_create_string_utf8`）；流式解析闭合标签深度修复；`albumSongs` 改为直接查询；AVPlayer 状态与流地址修复；系统返回改由 `handleBackNavigation()` 桥接至 Compose 路由（`Index.ets` 的 `onBackPress` 优先调用），专辑/艺术家详情可返回来源页；专辑封面抽为 `AlbumCover`（缩略图加载，失败回退占位），artist 行可点击进入 `ArtistDetailScreen`。
 
 ## 目录结构
 

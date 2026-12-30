@@ -31,6 +31,9 @@
 | `platform/StreamingXmlParser.kt` | 新增 | 纯 Kotlin 流式 XML，禁 DOCTYPE，双端共享，省掉鸿蒙侧 SAX |
 | `data/db/Schema.kt` | 新增 | Room v9 DDL + FTS5 trigram 表，作为唯一 DDL 源 |
 | `data/repo/CoverArtLoader.kt` | 新增 | 内存 LRU（96）+ `coverArtKey` 缓存键 |
+| `ui/BackNavigation.kt` | 新增 | ArkTS → Compose 返回处理器桥接（`handler: (() -> Boolean)?`） |
+| `ui/library/AlbumCover.kt` | 新增 | 专辑封面缩略图组件，加载失败回退占位 |
+| `ui/library/ArtistDetailScreen.kt` | 新增 | 艺术家详情页（专辑列表，可进入专辑详情） |
 
 ## 3. `expect/actual` 平台契约（8 对，全部配对）
 
@@ -50,6 +53,8 @@
 ## 4. AKInterop 双向 FFI 契约
 
 方向：ArkTS `EntryAbility.onCreate` 创建 `OhosPlatformBridgeImpl` 并调用 `installOhosPlatformServices`；Kotlin 经注解生成的 NAPI 桥调用服务，ArkTS 异步完成后回调 Sink 恢复协程。所有跨界载荷为 JSON 字符串或 base64。
+
+另有 ArkTS → Kotlin 的同步导出：`@KNExportFunction fun handleBackNavigation(): Int`（`OhosBridge.kt`，返回 1 表示已消费返回），`Index.ets` 的 `onBackPress()` 先调用它、返回 true 阻止系统继续处理，未消费再回落 CPF 控制器。ArkTS 调用导出函数需显式类型标注（如 `const handled: number = kn.handleBackNavigation();`）。
 
 ### 服务方法（13 个，两端签名逐一核对一致）
 
@@ -83,7 +88,7 @@
 4. **UTF-8 全链路**：`StreamingXmlParser` 按字节解码 UTF-8（`consumeUtf8` + `appendCodePoint`）、支持数字实体、自闭合根标签与闭合标签深度正确；`MiniJson` 将 `>= 0x7F` 转义为 `\uXXXX`。
 5. **AVPlayer 状态机**：`idle` 下先注册 `stateChange`/`error` 再赋 `url`；`initialized` 状态回调内设置 `audioRendererInfo`（过早设置报 5400102）后再 `prepare()`；`prepared→play()`、`error/stopped→reset()`；`generation` 计数防快速切歌竞态；`audioInterrupt` 焦点处理。
 6. **流地址解析**：URL 前缀规范为小写 `http`/`https`；播放前用 HEAD 请求检查 `X-Accel-Redirect`（MusicTagWeb 等返回空包体 + 该头），存在时拼接 origin + 头路径得到可直接播放的媒体地址，否则沿用原 URL。
-7. **系统返回键**：Compose 经 `androidx.compose.ui.backhandler.BackHandler` 处理路由回退（专辑→列表，设置→列表，正在播放→上一页），`Index.ets` 的 `onBackPress` 透传给 CPF 控制器。
+7. **系统返回**：`Index.ets` 的 `onBackPress` 优先调用 `kn.handleBackNavigation()`（命中 1 返回 true 自行处理，否则回落 CPF 控制器）；Kotlin 侧 `App.kt` 用 `SideEffect` 把 `navigateBack` 注册进 `BackNavigation.handler`，避免跨层闭包陈旧；路由用 `previousRoute`（NowPlaying 返回来源页，自环时回 Library）与 `albumBackRoute`（AlbumDetail 返回 Library 或 ArtistDetail）；Compose `BackHandler` 保留作为页内补充。真机上侧滑手势仅在屏幕边缘（如 x≤2）快速滑动才触发 `onBackPress`，慢滑/内缩起滑会被应用手势吞掉。
 8. **后台长时任务**：`playing` 时申请 `AUDIO_PLAYBACK`，`paused/stopped/completed/error` 及音频打断时取消；`requestBackgroundTask` 串行化请求，`continuousTaskCancel` 监听同步本地标志；`module.json5` 已声明 `backgroundModes: ["audioPlayback"]` 与 `KEEP_BACKGROUND_RUNNING` 权限。
 9. **明文 HTTP**：内网 Subsonic 常为 `http://`，`module.json5` 通过 `network_security_config` 指向 `network_config.json` 放行明文。
 
