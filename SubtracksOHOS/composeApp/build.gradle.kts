@@ -27,6 +27,27 @@ android {
     }
 }
 
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "com.subtracks.resources"
+}
+
+val copyOhosComposeResources = tasks.register<Copy>("copyOhosComposeResources") {
+    dependsOn("prepareComposeResourcesTaskForCommonMain", "prepareComposeResourcesTaskForOhosArm64Main", "prepareComposeResourcesTaskForOhosMain")
+    val prepared = layout.buildDirectory.dir("generated/compose/resourceGenerator/preparedResources")
+    from(prepared) {
+        include("*/composeResources/**")
+        eachFile {
+            relativePath = org.gradle.api.file.RelativePath(true, *relativePath.segments.drop(2).toTypedArray())
+        }
+    }
+    into(rootProject.file("harmonyApp/entry/src/main/resources/rawfile/composeResources/com.subtracks.resources"))
+}
+
+tasks.matching { it.name == "copyFfiSoDebug" || it.name == "copyFfiSoEts" }.configureEach {
+    dependsOn(copyOhosComposeResources)
+}
+
 kotlin {
     androidTarget {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -88,6 +109,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
+            implementation(compose.components.resources)
             implementation(libs.compose.ui.backhandler)
             implementation(libs.kotlinx.coroutines.core)
         }

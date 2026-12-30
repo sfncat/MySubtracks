@@ -1,17 +1,11 @@
 package com.subtracks.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,19 +14,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
-import androidx.compose.ui.unit.dp
 import com.subtracks.di.AppContainer
 import com.subtracks.platform.LogLevel
 import com.subtracks.platform.platformLog
 import com.subtracks.ui.library.AlbumDetailScreen
 import com.subtracks.ui.library.ArtistDetailScreen
 import com.subtracks.ui.library.LibraryScreen
+import com.subtracks.ui.library.PlaylistDetailScreen
 import com.subtracks.ui.playback.NowPlayingScreen
+import com.subtracks.ui.playback.QueueScreen
 import com.subtracks.ui.settings.AddServerScreen
 import com.subtracks.ui.settings.SettingsScreen
 import com.subtracks.ui.theme.SubtracksTheme
 
-private enum class Route { Library, Settings, AddServer, AlbumDetail, ArtistDetail, NowPlaying }
+private enum class Route { Library, Settings, AddServer, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -45,28 +40,39 @@ fun App(container: AppContainer) {
             initialized = true
         }
         if (!initialized) {
-            EmptyState("Loading...")
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
             return@SubtracksTheme
         }
         val activeConfig = container.sourceRepository.activeConfig()
         var route by remember { mutableStateOf(if (activeConfig == null) Route.AddServer else Route.Library) }
-        var previousRoute by remember { mutableStateOf(Route.Library) }
         var selectedAlbumId by remember { mutableStateOf<String?>(null) }
         var selectedArtistId by remember { mutableStateOf<String?>(null) }
-        var albumBackRoute by remember { mutableStateOf(Route.Library) }
+        var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+        var detailBackRoute by remember { mutableStateOf(Route.Library) }
+        var nowPlayingBackRoute by remember { mutableStateOf(Route.Library) }
+
         val openNowPlaying = {
-            platformLog(LogLevel.Info, "nav", "openNowPlaying from=$route previous=$previousRoute")
-            previousRoute = route
+            platformLog(LogLevel.Info, "nav", "openNowPlaying from=$route")
+            if (route != Route.NowPlaying && route != Route.Queue) {
+                nowPlayingBackRoute = route
+            }
             route = Route.NowPlaying
         }
+        val openQueue = {
+            route = Route.Queue
+        }
         val navigateBack: () -> Unit = {
-            platformLog(LogLevel.Info, "nav", "navigateBack from=$route previous=$previousRoute albumBack=$albumBackRoute")
+            platformLog(LogLevel.Info, "nav", "navigateBack from=$route detailBack=$detailBackRoute nowPlayingBack=$nowPlayingBackRoute")
             route = when (route) {
-                Route.AlbumDetail -> albumBackRoute
+                Route.AlbumDetail -> detailBackRoute
                 Route.ArtistDetail -> Route.Library
+                Route.PlaylistDetail -> Route.Library
                 Route.Settings -> Route.Library
                 Route.AddServer -> if (activeConfig != null) Route.Library else Route.AddServer
-                Route.NowPlaying -> if (previousRoute == Route.NowPlaying) Route.Library else previousRoute
+                Route.NowPlaying -> nowPlayingBackRoute
+                Route.Queue -> Route.NowPlaying
                 Route.Library -> Route.Library
             }
         }
@@ -82,6 +88,7 @@ fun App(container: AppContainer) {
             }
         }
 
+        val sourceId = activeConfig?.id ?: 0L
         when (route) {
             Route.AddServer -> {
                 AddServerScreen(
@@ -104,15 +111,19 @@ fun App(container: AppContainer) {
                 }
                 LibraryScreen(
                     container = container,
-                    sourceId = activeConfig.id,
+                    sourceId = sourceId,
                     onOpenAlbum = { albumId ->
                         selectedAlbumId = albumId
-                        albumBackRoute = Route.Library
+                        detailBackRoute = Route.Library
                         route = Route.AlbumDetail
                     },
                     onOpenArtist = { artistId ->
                         selectedArtistId = artistId
                         route = Route.ArtistDetail
+                    },
+                    onOpenPlaylist = { playlistId ->
+                        selectedPlaylistId = playlistId
+                        route = Route.PlaylistDetail
                     },
                     onOpenSettings = { route = Route.Settings },
                     onOpenNowPlaying = openNowPlaying,
@@ -126,9 +137,9 @@ fun App(container: AppContainer) {
                 }
                 AlbumDetailScreen(
                     container = container,
-                    sourceId = activeConfig?.id ?: 0L,
+                    sourceId = sourceId,
                     albumId = albumId,
-                    onBack = { route = albumBackRoute },
+                    onBack = { route = detailBackRoute },
                     onOpenNowPlaying = openNowPlaying,
                 )
             }
@@ -140,61 +151,44 @@ fun App(container: AppContainer) {
                 }
                 ArtistDetailScreen(
                     container = container,
-                    sourceId = activeConfig?.id ?: 0L,
+                    sourceId = sourceId,
                     artistId = artistId,
                     onOpenAlbum = { albumId ->
                         selectedAlbumId = albumId
-                        albumBackRoute = Route.ArtistDetail
+                        detailBackRoute = Route.ArtistDetail
                         route = Route.AlbumDetail
                     },
                     onBack = { route = Route.Library },
                     onOpenNowPlaying = openNowPlaying,
                 )
             }
-            Route.NowPlaying -> {
-                NowPlayingScreen(
-                    controller = container.playbackController,
-                    coverArtLoader = container.coverArtLoader,
-                    sourceId = activeConfig?.id ?: 0L,
-                    onBack = {
-                        route = if (previousRoute == Route.NowPlaying) Route.Library else previousRoute
-                    },
+            Route.PlaylistDetail -> {
+                val playlistId = selectedPlaylistId
+                if (playlistId == null) {
+                    route = Route.Library
+                    return@SubtracksTheme
+                }
+                PlaylistDetailScreen(
+                    container = container,
+                    sourceId = sourceId,
+                    playlistId = playlistId,
+                    onBack = { route = Route.Library },
+                    onOpenNowPlaying = openNowPlaying,
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun MiniPlayer(
-    title: String,
-    subtitle: String?,
-    onClick: () -> Unit,
-) {
-    androidx.compose.material3.Surface(
-        modifier = Modifier.fillMaxWidth(),
-        tonalElevation = 3.dp,
-        onClick = onClick,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-fun EmptyState(
-    message: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(message, style = MaterialTheme.typography.bodyLarge)
-            if (actionLabel != null && onAction != null) {
-                androidx.compose.foundation.layout.Spacer(Modifier.padding(8.dp))
-                Button(onClick = onAction) { Text(actionLabel) }
+            Route.NowPlaying -> {
+                NowPlayingScreen(
+                    container = container,
+                    sourceId = sourceId,
+                    onBack = { route = nowPlayingBackRoute },
+                    onOpenQueue = openQueue,
+                )
+            }
+            Route.Queue -> {
+                QueueScreen(
+                    container = container,
+                    onBack = { route = Route.NowPlaying },
+                )
             }
         }
     }

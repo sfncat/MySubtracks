@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 enum class PlayerStatus {
     Idle,
@@ -19,6 +20,8 @@ enum class PlayerStatus {
     Completed,
     Error,
 }
+
+enum class RepeatMode { Off, All, One }
 
 data class PlayerProgress(
     val positionMs: Long = 0L,
@@ -59,9 +62,8 @@ enum class PlayerCommand {
 }
 
 /**
- * MVP playback coordinator. The full MySubtracks queue model (SQL queue_entries with ranges,
- * up-next block, bounded player window, Feistel shuffle, ReplayGain processor, scrobbler) is
- * ported in later stages; this keeps the common state surface stable for the UI.
+ * In-memory playback coordinator for the first UI port. Queue entries are plain songs; the
+ * persisted QueueEntry/UpNext model, Feistel shuffle, ReplayGain and scrobbler come later.
  */
 class PlaybackController(
     private val sources: SourceRepository,
@@ -71,6 +73,8 @@ class PlaybackController(
         val queue: List<Song> = emptyList(),
         val index: Int = -1,
         val isPlaying: Boolean = false,
+        val shuffleEnabled: Boolean = false,
+        val repeatMode: RepeatMode = RepeatMode.Off,
     ) {
         val current: Song? get() = queue.getOrNull(index)
         val hasNext: Boolean get() = index in 0 until queue.lastIndex
@@ -91,6 +95,7 @@ class PlaybackController(
 
     private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var sink: PlayerSink? = null
+    private var unshuffledQueue: List<Song>? = null
 
     fun attach(sink: PlayerSink) {
         this.sink = sink
@@ -101,17 +106,52 @@ class PlaybackController(
         sourceId: Long,
         albumId: String,
         startAt: Int = 0,
+        shuffle: Boolean = false,
     ) {
         val songs = library.albumSongs(sourceId, albumId)
-        playQueue(songs, startAt)
+        playQueue(songs, startAt, shuffle)
+    }
+
+    suspend fun playPlaylist(
+        sourceId: Long,
+        playlistId: String,
+        startAt: Int = 0,
+        shuffle: Boolean = false,
+    ) {
+        val songs = library.playlistSongs(sourceId, playlistId)
+        playQueue(songs, startAt, shuffle)
+    }
+
+    suspend fun playArtist(
+        sourceId: Long,
+        artistId: String,
+        shuffle: Boolean = false,
+    ) {
+        val songs = library.artistSongs(sourceId, artistId)
+        playQueue(songs, 0, shuffle)
+    }
+
+    suspend fun playSingle(song: Song) {
+        playQueue(listOf(song), 0, false)
     }
 
     suspend fun playQueue(
         songs: List<Song>,
         startAt: Int = 0,
+        shuffle: Boolean = false,
     ) {
         if (songs.isEmpty()) return
-        _state.value = State(queue = songs, index = startAt.coerceIn(0, songs.lastIndex), isPlaying = true)
+        val start = startAt.coerceIn(0, songs.lastIndex)
+        unshuffledQueue = if (shuffle) songs else null
+        val queue = if (shuffle) shuffledWithCurrentFirst(songs, start) else songs
+        val index = if (shuffle) 0 else start
+        _state.value = State(
+            queue = queue,
+            index = index,
+            isPlaying = true,
+            shuffleEnabled = shuffle,
+            repeatMode = _state.value.repeatMode,
+        )
         startCurrent()
     }
 
@@ -127,32 +167,158 @@ class PlaybackController(
 
     suspend fun next() {
         val current = _state.value
-        if (!current.hasNext) return
-        _state.value = current.copy(index = current.index + 1, isPlaying = true)
+        if (current.queue.isEmpty()) return
+        val nextIndex = when {
+            current.hasNext -> current.index + 1
+            current.repeatMode == RepeatMode.All -> 0
+            else -> return
+        }
+        _state.value = current.copy(index = nextIndex, isPlaying = true)
         startCurrent()
     }
 
     suspend fun previous() {
         val current = _state.value
-        if (!current.hasPrevious) return
-        _state.value = current.copy(index = current.index - 1, isPlaying = true)
+        if (current.queue.isEmpty()) return
+        val previousIndex = when {
+            current.hasPrevious -> current.index - 1
+            current.repeatMode == RepeatMode.All -> current.queue.lastIndex
+            else -> return
+        }
+        _state.value = current.copy(index = previousIndex, isPlaying = true)
         startCurrent()
     }
 
+    suspend fun jumpTo(index: Int) {
+        val current = _state.value
+        if (index !in current.queue.indices) return
+        _state.value = current.copy(index = index, isPlaying = true)
+        startCurrent()
+    }
+
+    suspend fun removeAt(index: Int) {
+        val current = _state.value
+        if (index !in current.queue.indices) return
+        val remaining = current.queue.toMutableList().also { it.removeAt(index) }
+        unshuffledQueue = null
+        if (remaining.isEmpty()) {
+            stop()
+            return
+        }
+        val newIndex = when {
+            index < current.index -> current.index - 1
+            index == current.index -> index.coerceAtMost(remaining.lastIndex)
+            else -> current.index
+        }
+        _state.value = current.copy(queue = remaining, index = newIndex)
+        if (index == current.index) startCurrent()
+    }
+
+    fun move(from: Int, to: Int) {
+        val current = _state.value
+        if (from !in current.queue.indices || to !in current.queue.indices || from == to) return
+        val queue = current.queue.toMutableList()
+        val moved = queue.removeAt(from)
+        queue.add(to, moved)
+        val newIndex = when {
+            current.index == from -> to
+            from < current.index && to >= current.index -> current.index - 1
+            from > current.index && to <= current.index -> current.index + 1
+            else -> current.index
+        }
+        unshuffledQueue = null
+        _state.value = current.copy(queue = queue, index = newIndex)
+    }
+
+    fun playNext(song: Song) {
+        val current = _state.value
+        if (current.queue.isEmpty()) {
+            _state.value = State(queue = listOf(song), index = 0, isPlaying = true, repeatMode = current.repeatMode)
+            commandScope.launch { startCurrent() }
+            return
+        }
+        val insertAt = (current.index + 1).coerceIn(0, current.queue.size)
+        val queue = current.queue.toMutableList().also { it.add(insertAt, song) }
+        unshuffledQueue = null
+        _state.value = current.copy(queue = queue)
+    }
+
+    suspend fun addToQueue(song: Song) {
+        val current = _state.value
+        if (current.queue.isEmpty()) {
+            playSingle(song)
+            return
+        }
+        val queue = current.queue + song
+        unshuffledQueue = null
+        _state.value = current.copy(queue = queue)
+    }
+
+    fun toggleShuffle() {
+        val current = _state.value
+        if (current.queue.isEmpty()) return
+        if (current.shuffleEnabled) {
+            val original = unshuffledQueue ?: current.queue
+            val currentSongId = current.current?.id
+            val restoredIndex = original.indexOfFirst { it.id == currentSongId }.takeIf { it >= 0 } ?: 0
+            unshuffledQueue = null
+            _state.value = current.copy(
+                queue = original,
+                index = restoredIndex,
+                shuffleEnabled = false,
+            )
+        } else {
+            val currentSong = current.current
+            unshuffledQueue = current.queue
+            val shuffled = if (currentSong != null) {
+                shuffledWithCurrentFirst(current.queue, current.index)
+            } else {
+                current.queue.shuffled(Random.Default)
+            }
+            _state.value = current.copy(queue = shuffled, index = 0, shuffleEnabled = true)
+        }
+    }
+
+    fun cycleRepeat() {
+        val next = when (_state.value.repeatMode) {
+            RepeatMode.Off -> RepeatMode.All
+            RepeatMode.All -> RepeatMode.One
+            RepeatMode.One -> RepeatMode.Off
+        }
+        _state.value = _state.value.copy(repeatMode = next)
+    }
+
     fun seek(positionMs: Long) = sink?.seek(positionMs)
+
+    fun clearQueue() {
+        stop()
+    }
 
     fun stop() {
         sink?.stop()
         _playerStatus.value = PlayerStatus.Idle
         _progress.value = PlayerProgress()
         _coverArt.value = null
-        _state.value = State()
+        unshuffledQueue = null
+        _state.value = State(repeatMode = _state.value.repeatMode)
     }
 
     override fun onState(state: PlayerStatus) {
         _playerStatus.value = state
-        if (state == PlayerStatus.Playing || state == PlayerStatus.Paused) {
-            _state.value = _state.value.copy(isPlaying = state == PlayerStatus.Playing)
+        when (state) {
+            PlayerStatus.Playing, PlayerStatus.Paused -> {
+                _state.value = _state.value.copy(isPlaying = state == PlayerStatus.Playing)
+            }
+            PlayerStatus.Completed -> {
+                val current = _state.value
+                if (current.queue.isEmpty()) return
+                when {
+                    current.repeatMode == RepeatMode.One -> commandScope.launch { startCurrent() }
+                    current.hasNext || current.repeatMode == RepeatMode.All -> commandScope.launch { next() }
+                    else -> _state.value = current.copy(isPlaying = false)
+                }
+            }
+            else -> Unit
         }
     }
 
@@ -175,11 +341,20 @@ class PlaybackController(
         }
     }
 
+    private fun shuffledWithCurrentFirst(
+        songs: List<Song>,
+        startAt: Int,
+    ): List<Song> {
+        val current = songs.getOrNull(startAt) ?: return songs.shuffled(Random.Default)
+        val rest = songs.filterIndexed { index, _ -> index != startAt }.shuffled(Random.Default)
+        return listOf(current) + rest
+    }
+
     private suspend fun startCurrent() {
         val song = _state.value.current ?: return
         val config = sources.activeConfig() ?: return
         val (source, _) = sources.buildSource(config)
-        val coverId = library.albums(config.id).firstOrNull { it.id == song.albumId }?.coverArt
+        val coverId = if (song.albumId != null) library.album(config.id, song.albumId)?.coverArt else null
         _coverArt.value = coverId
         _progress.value = PlayerProgress()
         sink?.play(

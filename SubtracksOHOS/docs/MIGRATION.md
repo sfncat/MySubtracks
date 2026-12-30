@@ -6,7 +6,7 @@
 
 | Android 层 | 行数 | 移植方式 | 目标 |
 |---|---:|---|---|
-| `ui/`（Compose + Material3） | 15,029 | 当前仅按 MVP 主链路重写 5 页 CMP 骨架，尚未逐屏迁移 Android 完整界面（待办） | `commonMain/ui/` |
+| `ui/`（Compose + Material3） | 15,029 | 第一批已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue；Home、独立 Search、Downloads、完整 Settings 等待后续批次 | `commonMain/ui/` + `composeResources/` |
 | `data/repo/` | 3,872 | 剥离 Room Flow/Paging，保留队列/同步编排语义 | `commonMain/data/repo/` |
 | `playback/`（Media3 等） | 3,450 | 保留 `ReplayGain` 算法；播放器换成 `PlayerSink` + AVPlayer | `commonMain/playback/` + `ohosMain` |
 | `data/db/`（Room 3 + FTS5） | 3,313 | 仅取 Room schema v9 的 DDL 为 `Schema.kt`；DAO 换成 `LibraryStore` | `commonMain/data/db/Schema.kt` |
@@ -32,8 +32,17 @@
 | `data/db/Schema.kt` | 新增 | Room v9 DDL + FTS5 trigram 表，作为唯一 DDL 源 |
 | `data/repo/CoverArtLoader.kt` | 新增 | 内存 LRU（96）+ `coverArtKey` 缓存键 |
 | `ui/BackNavigation.kt` | 新增 | ArkTS → Compose 返回处理器桥接（`handler: (() -> Boolean)?`） |
-| `ui/library/AlbumCover.kt` | 新增 | 专辑封面缩略图组件，加载失败回退占位 |
-| `ui/library/ArtistDetailScreen.kt` | 新增 | 艺术家详情页（专辑列表，可进入专辑详情） |
+| `ui/theme/Theme.kt` | Android `Theme.kt`/`Type.kt` | 静态深色 Material3 配色 + `SubtracksTypography`；动态取色待后续 |
+| `composeResources/values/strings.xml` | Android `strings.xml` | 第一批页面用到的英文文案，生成 `com.subtracks.resources.Res` |
+| `ui/components/AppIcons.kt` | 新增 | 本地自绘 `ImageVector` 图标（Search/Play/Pause/Shuffle/Repeat/Queue 等），不依赖 material-icons-extended |
+| `ui/components/Components.kt` | Android `Components.kt` | `CoverArt`（改用 `CoverArtLoader` 异步加载）、`LoadingState`、`EmptyState`、`FilteredEmptyState`、`ShuffleFab` |
+| `ui/components/SongRow.kt` | Android `SongsContent.kt`/`PlaylistsContent.kt` | `SongRow`、`PlaylistRow`，去掉下载指示与 Android context menu |
+| `ui/components/SearchField.kt`、`SongArtist.kt` | 同名 | 纯 CMP 实现 |
+| `ui/library/LibraryScreen.kt` | Android `LibraryScreen.kt` + Contents | 四分类 Tab、搜索、排序、同步状态、空态、FAB 随机播放、MiniPlayer |
+| `ui/library/LibrarySorting.kt` | 新增 | 专辑/艺术家/歌曲/歌单排序枚举与比较器 |
+| `ui/library/AlbumDetailScreen.kt`、`ArtistDetailScreen.kt`、`PlaylistDetailScreen.kt` | Android 同名 | 头部封面/信息、播放全部/随机、多碟分组与歌曲列表 |
+| `ui/playback/MiniPlayer.kt`、`NowPlayingScreen.kt`、`QueueScreen.kt` | Android 同名 | 基于 `PlaybackController` 状态流；队列支持跳转/移动/移除/清空；不含动态配色与持久化 UpNext |
+| `ui/App.kt` | Android `AppRoot.kt` | 显式 `Route` 状态机，接入 PlaylistDetail/Queue，`detailBackRoute`/`nowPlayingBackRoute` 返回语义 |
 
 ## 3. `expect/actual` 平台契约（8 对，全部配对）
 
@@ -88,17 +97,21 @@
 4. **UTF-8 全链路**：`StreamingXmlParser` 按字节解码 UTF-8（`consumeUtf8` + `appendCodePoint`）、支持数字实体、自闭合根标签与闭合标签深度正确；`MiniJson` 将 `>= 0x7F` 转义为 `\uXXXX`。
 5. **AVPlayer 状态机**：`idle` 下先注册 `stateChange`/`error` 再赋 `url`；`initialized` 状态回调内设置 `audioRendererInfo`（过早设置报 5400102）后再 `prepare()`；`prepared→play()`、`error/stopped→reset()`；`generation` 计数防快速切歌竞态；`audioInterrupt` 焦点处理。
 6. **流地址解析**：URL 前缀规范为小写 `http`/`https`；播放前用 HEAD 请求检查 `X-Accel-Redirect`（MusicTagWeb 等返回空包体 + 该头），存在时拼接 origin + 头路径得到可直接播放的媒体地址，否则沿用原 URL。
-7. **系统返回**：`Index.ets` 的 `onBackPress` 优先调用 `kn.handleBackNavigation()`（命中 1 返回 true 自行处理，否则回落 CPF 控制器）；Kotlin 侧 `App.kt` 用 `SideEffect` 把 `navigateBack` 注册进 `BackNavigation.handler`，避免跨层闭包陈旧；路由用 `previousRoute`（NowPlaying 返回来源页，自环时回 Library）与 `albumBackRoute`（AlbumDetail 返回 Library 或 ArtistDetail）；Compose `BackHandler` 保留作为页内补充。真机上侧滑手势仅在屏幕边缘（如 x≤2）快速滑动才触发 `onBackPress`，慢滑/内缩起滑会被应用手势吞掉。
+7. **系统返回**：`Index.ets` 的 `onBackPress` 优先调用 `kn.handleBackNavigation()`（命中 1 返回 true 自行处理，否则回落 CPF 控制器）；Kotlin 侧 `App.kt` 用 `SideEffect` 把 `navigateBack` 注册进 `BackNavigation.handler`，避免跨层闭包陈旧；路由用 `detailBackRoute`（AlbumDetail 返回 Library 或 ArtistDetail）、`nowPlayingBackRoute`（NowPlaying 返回来源页）与 Queue 返回 NowPlaying 的语义；Compose `BackHandler` 保留作为页内补充。真机上侧滑手势仅在屏幕边缘（如 x≤2）快速滑动才触发 `onBackPress`，慢滑/内缩起滑会被应用手势吞掉。
 8. **后台长时任务**：`playing` 时申请 `AUDIO_PLAYBACK`，`paused/stopped/completed/error` 及音频打断时取消；`requestBackgroundTask` 串行化请求，`continuousTaskCancel` 监听同步本地标志；`module.json5` 已声明 `backgroundModes: ["audioPlayback"]` 与 `KEEP_BACKGROUND_RUNNING` 权限。
 9. **明文 HTTP**：内网 Subsonic 常为 `http://`，`module.json5` 通过 `network_security_config` 指向 `network_config.json` 放行明文。
+10. **Compose Resources 鸿蒙打包**：`build.gradle.kts` 配置 `compose.resources { publicResClass = true; packageOfResClass = "com.subtracks.resources" }`；`copyOhosComposeResources` 把 `preparedResources/*/composeResources/**`（去掉源集前缀）复制到 `harmonyApp/entry/src/main/resources/rawfile/composeResources/com.subtracks.resources/`，并挂到 `copyFfiSoDebug`/`copyFfiSoEts` 依赖上。鸿蒙运行期由 `OhosAssetReader` 经 ResourceManager rawfile 读取，路径与生成 `Res` 中的 `composeResources/com.subtracks.resources/...` 对应。
+11. **播放队列（第一批）**：`PlaybackController` 为内存 `List<Song>` + index，扩展 `shuffleEnabled`/`RepeatMode`/`playSingle`/`playSongs`/`playPlaylist`/`playArtist`/`jumpTo`/`removeAt`/`move`/`playNext`/`addToQueue`/`clearQueue`；`PlayerSink` 契约不变。完整 DB 队列（`queue_entries`/`playback_cursor`/UpNext）、Feistel 洗牌、ReplayGain 与 scrobble 后续迁移。
 
 ## 6. 仍待补
 
 | 项 | 说明 |
 |---|---|
-| 完整 UI 迁移 | 以 Android `app/src/main/kotlin/com/subtracks/ui`（约 50 文件 / 62 万字符）为基准替换 5 页 MVP 骨架：主题、字符串、Home/Library/Search/Downloads/Settings/Artist/Album/Playlist/Queue/NowPlaying，以及 Room/Paging、Media3、Coil 等 Android 专属层 |
+| 剩余 UI 迁移 | 第二批起继续移植 Android `ui/`：Home、独立 Search、Downloads、完整 Settings/AddSource、动态专辑配色（ArtworkTheme/ArtworkSeedCache）、队列/歌曲 context menu、歌曲信息与收藏操作；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
+| 播放队列/同步增强 | 内存队列改为持久化 `queue_entries`/`playback_cursor`/UpNext、Feistel 洗牌、ReplayGain、scrobble；`SyncManager` 整表 replace 换 diff upsert+prune |
+| 大库搜索/排序下推 | 当前 Library 搜索排序在前端内存过滤（3.4 万歌曲仅在 Songs Tab/搜索时加载）；后续下推到 `OhosLibraryStore` SQL/FTS |
 | `platformLog` → `@hilog` | 当前 println（K/N stdout 由 HiLog 捕获） |
 | `isMeteredNetwork()` | 当前 false，待接 `@ohos.net.connection` |
-| `SyncManager` 全量替换 | 当前整表 replace，待换为 diff upsert+prune |
-| `entry/libs/libkn.so` 分发 | 当前为本地构建产物（约 75 MB，已 gitignore）；接入 CI 或在文档中约定构建步骤 |
+| `entry/libs/libkn.so` 分发 | 当前为本地构建产物（约 75 MB，已 gitignore）；接入 CI 或在文档中约定构建步骤（需 Gradle 8.11.1） |
+| Compose 资源同步 | `rawfile/composeResources` 为生成产物并已入库；修改 `strings.xml` 后需重跑 `copyFfiSoDebug` 或 `:composeApp:copyOhosComposeResources` |
 | 签名配置 | `harmonyApp/build-profile.json5` 的签名路径/口令为本机 DevEco 自动签名配置，不应提交；换机需重新自动签名 |
