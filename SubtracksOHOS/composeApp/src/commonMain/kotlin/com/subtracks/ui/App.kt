@@ -28,10 +28,11 @@ import com.subtracks.ui.playback.NowPlayingScreen
 import com.subtracks.ui.playback.QueueScreen
 import com.subtracks.ui.search.SearchScreen
 import com.subtracks.ui.settings.AddServerScreen
+import com.subtracks.ui.settings.LicensesScreen
 import com.subtracks.ui.settings.SettingsScreen
 import com.subtracks.ui.theme.SubtracksTheme
 
-private enum class Route { Library, Settings, AddServer, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue, Search, HomeList }
+private enum class Route { Library, Settings, AddServer, Licenses, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue, Search, HomeList }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -60,6 +61,7 @@ fun App(container: AppContainer) {
         var nowPlayingBackRoute by remember { mutableStateOf(Route.Library) }
         var homeListRequest by remember { mutableStateOf<HomeListRequest?>(null) }
         var homeListReturnRequest by remember { mutableStateOf<HomeListRequest?>(null) }
+        var editingSourceId by remember { mutableStateOf<Long?>(null) }
 
         val openNowPlaying = {
             platformLog(LogLevel.Info, "nav", "openNowPlaying from=$route")
@@ -78,7 +80,8 @@ fun App(container: AppContainer) {
                 Route.ArtistDetail -> artistBackRoute
                 Route.PlaylistDetail -> playlistBackRoute
                 Route.Settings -> Route.Library
-                Route.AddServer -> if (activeConfig != null) Route.Library else Route.AddServer
+                Route.AddServer -> if (activeConfig != null) Route.Settings else Route.AddServer
+                Route.Licenses -> Route.Settings
                 Route.NowPlaying -> nowPlayingBackRoute
                 Route.Queue -> Route.NowPlaying
                 Route.Search -> Route.Library
@@ -101,18 +104,41 @@ fun App(container: AppContainer) {
         val sourceId = activeConfig?.id ?: 0L
         when (route) {
             Route.AddServer -> {
+                val hasExistingSource = activeConfig != null
                 AddServerScreen(
-                    repository = container.sourceRepository,
-                    onAdded = { route = Route.Library },
-                    onCancel = { if (activeConfig != null) route = Route.Library },
+                    container = container,
+                    sourceId = editingSourceId,
+                    onSaved = {
+                        editingSourceId = null
+                        route = if (hasExistingSource) Route.Settings else Route.Library
+                    },
+                    onBack = if (hasExistingSource) {
+                        {
+                            editingSourceId = null
+                            route = Route.Settings
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
             Route.Settings -> {
                 SettingsScreen(
                     container = container,
-                    onAddServer = { route = Route.AddServer },
+                    onAddServer = {
+                        editingSourceId = null
+                        route = Route.AddServer
+                    },
+                    onEditServer = { sourceId ->
+                        editingSourceId = sourceId
+                        route = Route.AddServer
+                    },
+                    onOpenLicenses = { route = Route.Licenses },
                     onBack = { route = Route.Library },
                 )
+            }
+            Route.Licenses -> {
+                LicensesScreen(onBack = { route = Route.Settings })
             }
             Route.Library -> {
                 if (activeConfig == null) {

@@ -6,7 +6,7 @@
 
 | Android 层 | 行数 | 移植方式 | 目标 |
 |---|---:|---|---|
-| `ui/`（Compose + Material3） | 15,029 | 前两批已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Home 推荐流与 More 列表、独立 Search、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue；Downloads、完整 Settings/AddSource 等待后续批次 | `commonMain/ui/` + `composeResources/` |
+| `ui/`（Compose + Material3） | 15,029 | 前三批已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Home 推荐流与 More 列表、独立 Search、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue、完整 Settings 与 Add/Edit Server；Downloads 页面、动态专辑配色、context menu 等待后续批次 | `commonMain/ui/` + `composeResources/` |
 | `data/repo/` | 3,872 | 剥离 Room Flow/Paging，保留队列/同步编排语义 | `commonMain/data/repo/` |
 | `playback/`（Media3 等） | 3,450 | 保留 `ReplayGain` 算法；播放器换成 `PlayerSink` + AVPlayer | `commonMain/playback/` + `ohosMain` |
 | `data/db/`（Room 3 + FTS5） | 3,313 | 仅取 Room schema v9 的 DDL 为 `Schema.kt`；DAO 换成 `LibraryStore` | `commonMain/data/db/Schema.kt` |
@@ -47,6 +47,10 @@
 | `ui/home/HomeScreen.kt` | Android `HomeScreen.kt` | 首页横向卡片流（专辑/艺术家/收藏歌曲/流派砖块/年代），More 入口，点击回调到详情/HomeList |
 | `ui/home/HomeListScreen.kt` | Android `HomeListScreen.kt` + `HomeListViewModel.kt` | More/流派/年代完整列表，支持专辑/艺术家/歌曲列表与随机播放 FAB |
 | `ui/search/SearchScreen.kt` | Android `SearchScreen.kt` + `SearchViewModel.kt` | 独立搜索页：≥3 字符触发、250ms 防抖、Songs/Albums/Artists/Playlists 过滤、四类结果分区展示 |
+| `ui/settings/SettingsScreen.kt` | Android `SettingsScreen.kt` + `SettingsViewModel.kt` + `ReplayGainControls.kt` | 服务器/网络/同步/曲库/播放/下载/故障排查/关于分区；质量、同步模式/间隔/并发、ReplayGain 模式与 preamp、排序名、Song tap 等选择对话框；开关与持久化 |
+| `ui/settings/AddServerScreen.kt` | Android `AddSourceScreen.kt` + `AddSourceViewModel.kt` | 新增/编辑服务器表单、测试连接（token 回退提示）、保存、删除确认、活动服务器保护；`App.kt` 增加编辑路由与返回 Settings |
+| `ui/settings/LicensesScreen.kt` | Android `LicensesScreen.kt` | 简化静态许可说明页（未引入 aboutlibraries） |
+| `data/prefs/PreferencesModel.kt` + `SourceRepository` | Android `UserPreferences.kt` + `SourceRepository.kt` | 补齐设置字段与持久化键；新增 `sourceConfigOnce`/`updateServer`/`deleteSource`/`ping`；服务器地址规范化、活动服务器保护 |
 
 ## 3. `expect/actual` 平台契约（8 对，全部配对）
 
@@ -111,7 +115,8 @@
 
 | 项 | 说明 |
 |---|---|
-| 剩余 UI 迁移 | 后续批次继续移植 Android `ui/`：Downloads、完整 Settings/AddSource、动态专辑配色（ArtworkTheme/ArtworkSeedCache）、队列/歌曲 context menu、歌曲信息与收藏操作；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
+| 剩余 UI 迁移 | 后续批次继续移植 Android `ui/`：Downloads 页面与下载仓库、动态专辑配色（ArtworkTheme/ArtworkSeedCache）、队列/歌曲 context menu、歌曲信息与收藏操作；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
+| 设置项生效 | 设置字段已持久化；自动同步定时器（syncMode/syncInterval）、keepScreenOn、sortNameMode/songTapBehavior、ReplayGain preamp 在 OHOS 播放/列表中的实际生效待后续接入；Downloads 质量/蜂窝开关随下载功能一起生效 |
 | 播放队列/同步增强 | 内存队列改为持久化 `queue_entries`/`playback_cursor`/UpNext、Feistel 洗牌、ReplayGain、scrobble；`SyncManager` 整表 replace 换 diff upsert+prune |
 | 大库搜索/排序下推 | 当前 Library 搜索排序在前端内存过滤（3.4 万歌曲仅在 Songs Tab/搜索时加载）；后续下推到 `OhosLibraryStore` SQL/FTS |
 | `platformLog` → `@hilog` | 当前 println（K/N stdout 由 HiLog 捕获） |

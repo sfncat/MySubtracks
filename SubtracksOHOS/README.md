@@ -8,9 +8,9 @@
 
 - 已在 Windows + DevEco Studio 26 上完成 `libkn.so` 与 HAP 构建，并在 HarmonyOS 真机（HUAWEI MatePad Mini）验证通过。
 - 已验证链路：自动签名安装 → Compose 界面渲染 → 添加服务器 → 同步（约 1 万专辑 / 3.4 万歌曲）→ Home 推荐流（最近添加/最近播放/最近收藏/最多播放/流派/年代/重温）+ Library 五分类（Home / Albums / Artists / Songs / Playlists）+ 独立 Search + 搜索 + 排序 → 专辑 / 艺术家 / 歌单详情（封面缩略图）→ 中文显示正常 → MiniPlayer / NowPlaying / Queue 播放（含 MusicTagWeb 的 `X-Accel-Redirect` 流地址解析）→ 系统返回键/侧滑回退。
-- 前两批 Android 界面移植已完成：主题/排版、Compose Resources 文案、通用组件（CoverArt / SongRow / AlbumRow / ArtistRow / SearchField / LoadingState / ShuffleFab 等）、Home 推荐流与 More 列表、Library 四分类与搜索排序、独立 Search（Songs/Albums/Artists/Playlists 过滤）、AlbumDetail / ArtistDetail / PlaylistDetail、MiniPlayer / NowPlaying / Queue。Downloads、完整 Settings/AddSource 等仍待后续批次迁移。
+- 前三批 Android 界面移植已完成：主题/排版、Compose Resources 文案、通用组件（CoverArt / SongRow / AlbumRow / ArtistRow / SearchField / LoadingState / ShuffleFab 等）、Home 推荐流与 More 列表、Library 四分类与搜索排序、独立 Search（Songs/Albums/Artists/Playlists 过滤）、AlbumDetail / ArtistDetail / PlaylistDetail、MiniPlayer / NowPlaying / Queue、完整 Settings（服务器/网络/同步/曲库/播放/下载/关于 + 对话框）与 Add/Edit Server（测试连接、保存、删除确认）。Downloads 页面、动态专辑配色、context menu 等仍待后续批次迁移。
 - 5 个系统接入点已可运行（HTTP、SQLite、Preferences、Player、CoverArt），走 AKInterop 异步回调，不阻塞 ArkTS UI 线程。
-- 关键修复/新增：`akinterop` 升至 `0.5.0-09`；`ohosArm64Main` 源集承载 FFI/Native 实现；`initMainHandler(env)` 修复输入框崩溃；XML/JSON 全链路 UTF-8（流式解析器、MiniJson 转义、SQLite 直调 `napi_create_string_utf8`）；流式解析闭合标签深度修复；`albumSongs` 改为直接查询；AVPlayer 状态与流地址修复；系统返回改由 `handleBackNavigation()` 桥接至 Compose 路由（`Index.ets` 的 `onBackPress` 优先调用），详情/NowPlaying/Queue 按来源返回；接入 Compose Resources（`commonMain/composeResources/values/strings.xml`，生成 `com.subtracks.resources.Res`），本地自绘 `AppIcons` 避免依赖无鸿蒙产物的 material-icons-extended；播放队列扩展 shuffle / repeat / jump / remove / move / playNext / addToQueue / clearQueue。
+- 关键修复/新增：`akinterop` 升至 `0.5.0-09`；`ohosArm64Main` 源集承载 FFI/Native 实现；`initMainHandler(env)` 修复输入框崩溃；XML/JSON 全链路 UTF-8（流式解析器、MiniJson 转义、SQLite 直调 `napi_create_string_utf8`）；流式解析闭合标签深度修复；`albumSongs` 改为直接查询；AVPlayer 状态与流地址修复；系统返回改由 `handleBackNavigation()` 桥接至 Compose 路由（`Index.ets` 的 `onBackPress` 优先调用），详情/NowPlaying/Queue 按来源返回；接入 Compose Resources（`commonMain/composeResources/values/strings.xml`，生成 `com.subtracks.resources.Res`），本地自绘 `AppIcons` 避免依赖无鸿蒙产物的 material-icons-extended；播放队列扩展 shuffle / repeat / jump / remove / move / playNext / addToQueue / clearQueue；设置项全量持久化到 Preferences（网络质量/同步/排序/ReplayGain/Song tap/下载/verbose），SourceRepository 支持 server 测试连接（含 token 回退）、编辑与删除（活动服务器保护）。
 
 ## 目录结构
 
@@ -54,6 +54,6 @@
 - fusion-renderer 需链接 `native_drawing`、`icu`、`image_source`、`pixelmap`、`native_window`、`ace_napi.z`、`hilog_ndk.z`、`hitrace_ndk.z`、`uv`、`unwind` 与 `harmonyApp/entry/oh_modules/@cpf-kmp-cmp/compose/libs/arm64-v8a/libskikobridge.so`。
 - 宿主入口 `napi_init.cpp` 通过 `dlopen(libkn.so)` 获取 `org_cpf_kotlin_akinterop_register`，并调用 `androidx_compose_ui_arkui_init` 初始化渲染。
 
-**已测流程**：添加服务器 → 杀进程重启（配置仍在）→ 同步 → Home 推荐流/More 列表/独立 Search → Library 四分类/搜索/排序（中文正常）→ 专辑/艺术家/歌单详情 → MiniPlayer/NowPlaying/Queue 播放 → 系统返回/应用内 Back。
+**已测流程**：添加服务器 → 杀进程重启（配置仍在）→ 同步 → Home 推荐流/More 列表/独立 Search → Library 四分类/搜索/排序（中文正常）→ 专辑/艺术家/歌单详情 → MiniPlayer/NowPlaying/Queue 播放 → Settings 各设置项与对话框、服务器切换/编辑/删除、Add Server 测试连接 → 系统返回/应用内 Back。
 
 详细逐文件迁移映射与 FFI 契约见 [`docs/MIGRATION.md`](docs/MIGRATION.md)。

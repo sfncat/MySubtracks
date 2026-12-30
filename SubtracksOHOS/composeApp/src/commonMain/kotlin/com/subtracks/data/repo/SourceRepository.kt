@@ -4,7 +4,14 @@ import com.subtracks.data.model.Source
 import com.subtracks.data.model.SubsonicCredentials
 import com.subtracks.data.model.SubsonicConfig
 import com.subtracks.data.prefs.AppPreferences
+import com.subtracks.data.prefs.DEFAULT_SYNC_CONCURRENCY
+import com.subtracks.data.prefs.MAX_REPLAY_GAIN_PREAMP_DB
+import com.subtracks.data.prefs.MIN_REPLAY_GAIN_PREAMP_DB
 import com.subtracks.data.prefs.ReplayGainMode
+import com.subtracks.data.prefs.SongTapBehavior
+import com.subtracks.data.prefs.SortNameMode
+import com.subtracks.data.prefs.StreamQuality
+import com.subtracks.data.prefs.SyncMode
 import com.subtracks.data.source.subsonic.SubsonicClient
 import com.subtracks.data.source.subsonic.SubsonicSource
 import com.subtracks.data.source.subsonic.SubsonicXml
@@ -63,23 +70,95 @@ class SourceRepository(
         useTokenAuth: Boolean = true,
     ): SubsonicConfig {
         val id = (_sources.value.maxOfOrNull { it.id } ?: 0L) + 1L
+        val normalizedAddress = normalizeServerAddress(address)
         val source =
             Source(
                 id = id,
-                name = name.ifBlank { address },
-                address = address.trimEnd('/'),
-                isActive = _sources.value.isEmpty(),
+                name = name.trim().ifBlank { normalizedAddress },
+                address = normalizedAddress,
+                isActive = true,
                 createdAt = currentEpochSeconds(),
             )
-        val credentials = SubsonicCredentials(id, username, password, useTokenAuth)
-        saveSource(source, credentials)
-        _sources.value = _sources.value + source
+        val updated = _sources.value.map { it.copy(isActive = false) } + source
+        put("sources_json", encodeSourcesJson(updated))
+        saveCredentials(id, SubsonicCredentials(id, username.trim(), password, useTokenAuth))
+        _sources.value = updated
+        _preferences.value = _preferences.value.copy(activeSourceId = id)
         return activeConfig()!!
+    }
+
+    suspend fun sourceConfigOnce(id: Long): SubsonicConfig? {
+        val source = _sources.value.firstOrNull { it.id == id } ?: return null
+        val credentials = loadCredentials(id) ?: return null
+        return SubsonicConfig(
+            id = source.id,
+            name = source.name,
+            address = source.address,
+            username = credentials.username,
+            password = credentials.password,
+            useTokenAuth = credentials.useTokenAuth,
+        )
+    }
+
+    suspend fun updateServer(
+        id: Long,
+        name: String,
+        address: String,
+        username: String,
+        password: String,
+        useTokenAuth: Boolean,
+    ) {
+        val existing = _sources.value.firstOrNull { it.id == id } ?: return
+        val updatedSource = existing.copy(
+            name = name.trim().ifBlank { normalizeServerAddress(address) },
+            address = normalizeServerAddress(address),
+        )
+        val updated = _sources.value.map { if (it.id == id) updatedSource else it }
+        put("sources_json", encodeSourcesJson(updated))
+        saveCredentials(id, SubsonicCredentials(id, username.trim(), password, useTokenAuth))
+        _sources.value = updated
+    }
+
+    suspend fun deleteSource(id: Long): Boolean {
+        val source = _sources.value.firstOrNull { it.id == id } ?: return true
+        if (source.isActive) return false
+        val updated = _sources.value.filterNot { it.id == id }
+        put("sources_json", encodeSourcesJson(updated))
+        remove("subsonic_${id}_username")
+        remove("subsonic_${id}_password")
+        remove("subsonic_${id}_token_auth")
+        _sources.value = updated
+        return true
+    }
+
+    suspend fun ping(
+        address: String,
+        username: String,
+        password: String,
+        useTokenAuth: Boolean,
+    ): Result<Boolean> {
+        if (_preferences.value.offlineMode) {
+            return Result.failure(IllegalStateException("Offline mode is on"))
+        }
+        var fellBack = false
+        return runCatching {
+            val client =
+                SubsonicClient(
+                    baseUrl = normalizeServerAddress(address),
+                    username = username.trim(),
+                    password = password,
+                    useTokenAuth = useTokenAuth,
+                    http = http,
+                    onTokenAuthUnsupported = { fellBack = true },
+                )
+            client.check("ping")
+            fellBack
+        }
     }
 
     suspend fun setActive(sourceId: Long) {
         val updated = _sources.value.map { it.copy(isActive = it.id == sourceId) }
-        updated.forEach { saveSource(it, loadCredentials(it.id)) }
+        put("sources_json", encodeSourcesJson(updated))
         _sources.value = updated
         _preferences.value = _preferences.value.copy(activeSourceId = sourceId)
     }
@@ -88,9 +167,19 @@ class SourceRepository(
         val next = transform(_preferences.value)
         put("offline_mode", next.offlineMode)
         put("scrobbling", next.scrobbling)
-        put("sync_interval_minutes", next.syncIntervalMinutes)
+        put("sync_interval_minutes", next.syncIntervalMinutes.coerceAtLeast(1))
         put("replay_gain_mode", next.replayGainMode.name)
-        put("replay_gain_preamp", next.replayGainPreampDb.toString())
+        put("replay_gain_preamp_db", sanitizePreamp(next.replayGainPreampDb))
+        put("stream_quality_wifi", encodeQuality(next.wifiQuality))
+        put("stream_quality_mobile", encodeQuality(next.mobileQuality))
+        put("download_quality", encodeQuality(next.downloadQuality))
+        put("download_over_metered", next.downloadOverMetered)
+        put("sync_concurrency", next.syncConcurrency.coerceAtLeast(1))
+        put("sync_mode", next.syncMode.name)
+        put("sort_name_mode", next.sortNameMode.name)
+        put("song_tap_behavior", next.songTapBehavior.name)
+        put("keep_screen_on", next.keepScreenOn)
+        put("verbose_logging", next.verboseLogging)
         _preferences.value = next
     }
 
@@ -202,12 +291,57 @@ class SourceRepository(
             activeSourceId = _sources.value.firstOrNull { it.isActive }?.id,
             offlineMode = boolAt("offline_mode", default = false),
             scrobbling = boolAt("scrobbling", default = true),
-            syncIntervalMinutes = intAt("sync_interval_minutes", AppPreferences().syncIntervalMinutes),
+            syncIntervalMinutes = intAt("sync_interval_minutes", AppPreferences().syncIntervalMinutes).coerceAtLeast(1),
             replayGainMode =
                 stringAt("replay_gain_mode")?.let { runCatching { enumValueOf<ReplayGainMode>(it) }.getOrNull() }
                     ?: ReplayGainMode.Auto,
-            replayGainPreampDb = stringAt("replay_gain_preamp")?.toFloatOrNull() ?: 0f,
+            replayGainPreampDb =
+                sanitizePreamp(
+                    (stringAt("replay_gain_preamp_db") ?: stringAt("replay_gain_preamp"))?.toFloatOrNull() ?: 0f,
+                ),
+            wifiQuality = stringAt("stream_quality_wifi")?.let(::decodeQuality) ?: StreamQuality(),
+            mobileQuality =
+                stringAt("stream_quality_mobile")?.let(::decodeQuality)
+                    ?: StreamQuality(maxBitrate = 192, format = "mp3"),
+            downloadQuality = stringAt("download_quality")?.let(::decodeQuality) ?: StreamQuality(),
+            downloadOverMetered = boolAt("download_over_metered", default = false),
+            syncConcurrency = intAt("sync_concurrency", DEFAULT_SYNC_CONCURRENCY).coerceAtLeast(1),
+            syncMode =
+                stringAt("sync_mode")?.let { stored -> SyncMode.entries.firstOrNull { it.name == stored } }
+                    ?: SyncMode.WifiOnly,
+            sortNameMode =
+                stringAt("sort_name_mode")?.let { stored -> SortNameMode.entries.firstOrNull { it.name == stored } }
+                    ?: SortNameMode.Name,
+            songTapBehavior =
+                stringAt("song_tap_behavior")?.let { stored -> SongTapBehavior.entries.firstOrNull { it.name == stored } }
+                    ?: SongTapBehavior.InOrder,
+            keepScreenOn = boolAt("keep_screen_on", default = false),
+            verboseLogging = boolAt("verbose_logging", default = false),
         )
+}
+
+private fun sanitizePreamp(value: Float): Float =
+    value.takeIf { it.isFinite() }?.coerceIn(MIN_REPLAY_GAIN_PREAMP_DB, MAX_REPLAY_GAIN_PREAMP_DB) ?: 0f
+
+private fun encodeQuality(quality: StreamQuality): String = "${quality.maxBitrate}|${quality.format.orEmpty()}"
+
+private fun decodeQuality(stored: String): StreamQuality {
+    val parts = stored.split('|')
+    val maxBitrate = parts.getOrNull(0)?.toIntOrNull() ?: 0
+    val format = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }
+    return StreamQuality(maxBitrate.coerceAtLeast(0), format)
+}
+
+private fun normalizeServerAddress(address: String): String {
+    val trimmed = address.trim()
+    if (trimmed.isEmpty()) return trimmed
+    val withScheme =
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+    return withScheme.trimEnd('/')
 }
 
 private fun currentEpochSeconds(): Long = com.subtracks.platform.epochSeconds()
