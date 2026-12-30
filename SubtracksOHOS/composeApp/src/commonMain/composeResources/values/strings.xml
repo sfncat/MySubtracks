@@ -195,4 +195,57 @@
     <string name="use_source_description">Use %1$s</string>
     <string name="sync_offline">Offline mode is on</string>
     <string name="licenses_placeholder">Subtracks is free software licensed under the GNU General Public License v3.0. Third-party components: Kotlin, Compose Multiplatform, CPF-KMP-CMP, Skiko.</string>
+
+    <string name="downloads_empty">No downloads yet.</string>
+    <string name="downloads_section_active">Downloading</string>
+    <string name="downloads_section_failed">Failed</string>
+    <string name="downloads_section_downloaded">Downloaded</string>
+    <string name="delete_all">Delete all</string>
+    <string name="retry_all">Retry all</string>
+    <string name="downloads_request_current">Downloading %1$s</string>
+    <string name="downloads_request_waiting">Up next: %1$s</string>
+    <plurals name="downloads_request_count">
+        <item quantity="one">%1$d of %2$d song</item>
+        <item quantity="other">%1$d of %2$d songs</item>
+    </plurals>
+    <string name="collapse">Collapse</string>
+    <string name="expand">Expand</string>
+    <string name="delete_download">Delete download</string>
+    <string name="retry_download">Retry download</string>
+    <string name="download_delete_of">Delete download of %1$s</string>
+    <string name="download_delete_all_of">Delete downloads of %1$s</string>
+    <plurals name="downloads_albums_size">
+        <item quantity="one">%1$d album · %2$s</item>
+        <item quantity="other">%1$d albums · %2$s</item>
+    </plurals>
+    <plurals name="downloads_songs_size">
+        <item quantity="one">%1$d song · %2$s</item>
+        <item quantity="other">%1$d songs · %2$s</item>
+    </plurals>
+    <string name="manage_downloads">Manage downloads</string>
+    <string name="play_next">Play next</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="info">Info</string>
+    <string name="open_album">Open album</string>
+    <string name="open_artist">Open artist</string>
+    <string name="actions_download">Download</string>
+    <string name="actions_star">Star</string>
+    <string name="actions_unstar">Unstar</string>
+    <string name="action_close">Close</string>
+    <string name="info_title">Title</string>
+    <string name="info_artist">Artist</string>
+    <string name="info_album">Album</string>
+    <string name="info_genre">Genre</string>
+    <string name="info_disc">Disc</string>
+    <string name="info_track">Track</string>
+    <string name="info_track_number">%1$d.%2$s</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_starred">Starred</string>
+    <string name="info_yes">Yes</string>
+    <string name="info_plays">Plays</string>
+    <string name="info_last_played">Last played</string>
+    <string name="info_added">Added</string>
+    <string name="info_close">Close</string>
+    <string name="artist_bio_more">More</string>
+    <string name="artist_bio_less">Less</string>
 </resources>

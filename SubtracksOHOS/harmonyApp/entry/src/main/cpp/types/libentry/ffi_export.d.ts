@@ -12,6 +12,9 @@ export interface OhosSqliteSink {
 export interface OhosPrefsSink {
   onResult(entriesJson?: string, error?: string): void;
 }
+export interface OhosFileSink {
+  onResult(path?: string, error?: string): void;
+}
 export interface OhosPlayerEventSink {
   onEvent(eventJson: string): void;
 }
@@ -23,12 +26,15 @@ export interface OhosPlatformServices {
   prefsLoadAll(sink: OhosPrefsSink): void;
   prefsPut(key: string, valueJson: string, sink: OhosPrefsSink): void;
   prefsRemove(key: string, sink: OhosPrefsSink): void;
+  fileWriteBase64(relativePath: string, bodyBase64: string, sink: OhosFileSink): void;
+  fileDelete(relativePath: string, sink: OhosFileSink): void;
   playerPlay(streamUrl: string, title: string, artist: string | null | undefined, coverUrl: string | null | undefined, sink: OhosPlayerEventSink): void;
   playerPause(): void;
   playerResume(): void;
   playerStop(): void;
   playerSeek(positionMs: number): void;
   playerRelease(): void;
+  setKeepScreenOn(enabled: boolean): void;
 }
 
 export function installOhosPlatformServices(services: OhosPlatformServices): void;

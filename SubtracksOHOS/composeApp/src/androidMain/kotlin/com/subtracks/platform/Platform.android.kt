@@ -21,6 +21,24 @@ actual fun createKeyValueStore(): KeyValueStore = InMemoryKeyValueStore()
 actual fun createLibraryStore(): LibraryStore = InMemoryLibraryStore()
 
 /** JVM/Android reference sink; production Android uses Media3 ExoPlayer + MediaSessionService. */
+actual fun createLocalFileStore(): LocalFileStore = JvmLocalFileStore()
+
+private class JvmLocalFileStore : LocalFileStore {
+    private val files = LinkedHashMap<String, ByteArray>()
+
+    override suspend fun write(
+        relativePath: String,
+        bytes: ByteArray,
+    ): String {
+        files[relativePath] = bytes
+        return "memory://$relativePath"
+    }
+
+    override suspend fun delete(relativePath: String) {
+        files.remove(relativePath)
+    }
+}
+
 actual fun createPlayerSink(): PlayerSink =
     object : PlayerSink {
         override fun play(streamUrl: String, title: String, artist: String?, coverUrl: String?) =
@@ -29,6 +47,8 @@ actual fun createPlayerSink(): PlayerSink =
         override fun resume() = println("[PlayerSink][JVM] resume")
         override fun stop() = println("[PlayerSink][JVM] stop")
     }
+
+actual fun setKeepScreenOn(enabled: Boolean) = Unit
 
 actual fun epochSeconds(): Long = System.currentTimeMillis() / 1000L
 
@@ -121,5 +141,20 @@ private class InMemoryLibraryStore : LibraryStore {
         val ids = playlistSongs.filterKeys { it.first == sourceId && it.second == playlistId }.values
             .sortedBy { it.position }.map { it.songId }.toSet()
         return songs.filterKeys { it.first == sourceId && it.second in ids }.values.toList()
+    }
+
+    override suspend fun setSongStar(sourceId: Long, songId: String, starred: Long?) {
+        val key = sourceId to songId
+        songs[key]?.let { songs[key] = it.copy(starred = starred) }
+    }
+
+    override suspend fun setAlbumStar(sourceId: Long, albumId: String, starred: Long?) {
+        val key = sourceId to albumId
+        albums[key]?.let { albums[key] = it.copy(starred = starred) }
+    }
+
+    override suspend fun setArtistStar(sourceId: Long, artistId: String, starred: Long?) {
+        val key = sourceId to artistId
+        artists[key]?.let { artists[key] = it.copy(starred = starred) }
     }
 }

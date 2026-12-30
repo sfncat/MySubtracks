@@ -111,6 +111,19 @@ interface LibraryStore {
     suspend fun albumSongs(sourceId: Long, albumId: String): List<com.subtracks.data.model.Song>
     suspend fun playlists(sourceId: Long): List<com.subtracks.data.model.Playlist>
     suspend fun playlistSongs(sourceId: Long, playlistId: String): List<com.subtracks.data.model.Song>
+    suspend fun setSongStar(sourceId: Long, songId: String, starred: Long?)
+    suspend fun setAlbumStar(sourceId: Long, albumId: String, starred: Long?)
+    suspend fun setArtistStar(sourceId: Long, artistId: String, starred: Long?)
+}
+
+interface LocalFileStore {
+    /** Writes bytes under the app sandbox at [relativePath] and returns the absolute path. */
+    suspend fun write(
+        relativePath: String,
+        bytes: ByteArray,
+    ): String
+
+    suspend fun delete(relativePath: String)
 }
 
 enum class LogLevel { Debug, Info, Warn, Error }
@@ -120,6 +133,8 @@ expect fun createXmlParser(): XmlParser
 expect fun createKeyValueStore(): KeyValueStore
 expect fun createLibraryStore(): LibraryStore
 expect fun createPlayerSink(): PlayerSink
+expect fun createLocalFileStore(): LocalFileStore
+expect fun setKeepScreenOn(enabled: Boolean)
 expect fun platformLog(
     level: LogLevel,
     tag: String,

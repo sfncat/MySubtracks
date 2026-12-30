@@ -123,6 +123,18 @@ class LibraryRepository(
         return playlists(sourceId).filter { it.name.contains(q, ignoreCase = true) }
     }
 
+    suspend fun setSongStar(sourceId: Long, songId: String, starred: Long?) {
+        store.setSongStar(sourceId, songId, starred)
+    }
+
+    suspend fun setAlbumStar(sourceId: Long, albumId: String, starred: Long?) {
+        store.setAlbumStar(sourceId, albumId, starred)
+    }
+
+    suspend fun setArtistStar(sourceId: Long, artistId: String, starred: Long?) {
+        store.setArtistStar(sourceId, artistId, starred)
+    }
+
     suspend fun homeFeed(
         sourceId: Long,
         rowLimit: Int = HOME_ROW_LIMIT,

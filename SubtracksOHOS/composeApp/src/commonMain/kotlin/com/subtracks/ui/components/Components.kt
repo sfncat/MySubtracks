@@ -46,9 +46,17 @@ fun CoverArt(
     thumbnail: Boolean = true,
     corner: Dp = 4.dp,
     dim: Boolean = false,
+    imageUrl: String? = null,
 ) {
-    val artwork by produceState<ImageBitmap?>(initialValue = null, sourceId, coverArt, thumbnail) {
-        value = container.coverArtLoader.load(sourceId, coverArt, thumbnail)
+    val artwork by produceState<ImageBitmap?>(initialValue = null, sourceId, coverArt, thumbnail, imageUrl) {
+        value =
+            if (!coverArt.isNullOrBlank()) {
+                container.coverArtLoader.load(sourceId, coverArt, thumbnail)
+            } else if (!imageUrl.isNullOrBlank()) {
+                container.coverArtLoader.loadUrl(imageUrl)
+            } else {
+                null
+            }
     }
     val shape = RoundedCornerShape(corner)
     Box(

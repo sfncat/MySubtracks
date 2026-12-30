@@ -13,6 +13,12 @@ actual fun createLibraryStore(): LibraryStore = OhosLibraryStore()
 
 actual fun createPlayerSink(): PlayerSink = OhosPlayerSink()
 
+actual fun createLocalFileStore(): LocalFileStore = OhosFileStore()
+
+actual fun setKeepScreenOn(enabled: Boolean) {
+    platformServices().setKeepScreenOn(enabled)
+}
+
 actual fun epochSeconds(): Long = platform.posix.time(null)
 
 actual fun platformLog(

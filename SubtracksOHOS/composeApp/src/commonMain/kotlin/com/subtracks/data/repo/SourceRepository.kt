@@ -131,6 +131,27 @@ class SourceRepository(
         return true
     }
 
+    suspend fun artistBiography(
+        sourceId: Long,
+        artistId: String,
+    ): String? {
+        val config = sourceConfigOnce(sourceId) ?: return null
+        if (_preferences.value.offlineMode) return null
+        val (source, _) = buildSource(config)
+        return runCatching { source.artistBiography(artistId) }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setStar(
+        sourceId: Long,
+        type: com.subtracks.data.source.StarType,
+        id: String,
+        starred: Boolean,
+    ) {
+        val config = sourceConfigOnce(sourceId) ?: return
+        val (source, _) = buildSource(config)
+        source.setStar(type, id, starred)
+    }
+
     suspend fun ping(
         address: String,
         username: String,

@@ -1,7 +1,9 @@
 import { common } from '@kit.AbilityKit';
 import { preferences, relationalStore } from '@kit.ArkData';
+import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
+import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { OhosPlayerBridge, OhosPlayerEventSink } from './OhosPlayerBridge';
@@ -42,6 +44,11 @@ export interface OhosSqliteSink {
 /** Shape mirrors Kotlin @KNExportInterface OhosPrefsSink. */
 export interface OhosPrefsSink {
   onResult(entriesJson: string | null, error: string | null): void;
+}
+
+/** Shape mirrors Kotlin @KNExportInterface OhosFileSink. */
+export interface OhosFileSink {
+  onResult(path: string | null, error: string | null): void;
 }
 
 /**
@@ -252,6 +259,60 @@ export class OhosPlatformBridgeImpl {
       });
   }
 
+  /** Writes decoded bytes under filesDir/<relativePath> and returns the absolute sandbox path. */
+  fileWriteBase64(relativePath: string, bodyBase64: string, sink: OhosFileSink): void {
+    try {
+      const normalized = this.safeRelativePath(relativePath);
+      const fullPath = `${this.context.filesDir}/${normalized}`;
+      const slash = fullPath.lastIndexOf('/');
+      if (slash > 0) {
+        const dir = fullPath.substring(0, slash);
+        try {
+          fileIo.mkdirSync(dir, true);
+        } catch (_mkdirFailure) {
+          // Directory may already exist.
+        }
+      }
+      const decoded = new util.Base64Helper().decodeSync(bodyBase64);
+      const buffer = decoded.buffer.slice(decoded.byteOffset, decoded.byteOffset + decoded.byteLength);
+      const file = fileIo.openSync(
+        fullPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC,
+      );
+      try {
+        fileIo.writeSync(file.fd, buffer);
+      } finally {
+        fileIo.closeSync(file);
+      }
+      sink.onResult(fullPath, null);
+    } catch (failure) {
+      sink.onResult(null, String(failure));
+    }
+  }
+
+  /** Deletes filesDir/<relativePath>; missing file is treated as success. */
+  fileDelete(relativePath: string, sink: OhosFileSink): void {
+    try {
+      const fullPath = `${this.context.filesDir}/${this.safeRelativePath(relativePath)}`;
+      try {
+        fileIo.unlinkSync(fullPath);
+      } catch (_missing) {
+        // Ignore missing file.
+      }
+      sink.onResult(fullPath, null);
+    } catch (failure) {
+      sink.onResult(null, String(failure));
+    }
+  }
+
+  private safeRelativePath(relativePath: string): string {
+    const parts = relativePath.replace(/\\/g, '/').split('/').filter((part: string) => part.length > 0 && part !== '.' && part !== '..');
+    if (parts.length === 0) {
+      throw new Error('empty relative path');
+    }
+    return parts.join('/');
+  }
+
   /** @ohos.multimedia.media.AVPlayer + @ohos.multimedia.avsession: fire-and-forget playback commands. */
   playerPlay(streamUrl: string, title: string, artist: string | null, coverUrl: string | null, sink: OhosPlayerEventSink): void {
     this.player.play(streamUrl, title, artist, coverUrl, sink);
@@ -275,6 +336,14 @@ export class OhosPlatformBridgeImpl {
 
   playerRelease(): void {
     this.player.release();
+  }
+
+  setKeepScreenOn(enabled: boolean): void {
+    window.getLastWindow(this.context)
+      .then((lastWindow: window.Window) => lastWindow.setWindowKeepScreenOn(enabled))
+      .catch((failure: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'setKeepScreenOn failed: %{public}s', failure.message ?? String(failure));
+      });
   }
 
   private readyPrefs(): Promise<preferences.Preferences> {

@@ -1,8 +1,11 @@
 package com.subtracks.playback
 
 import com.subtracks.data.model.Song
+import com.subtracks.data.prefs.SongTapBehavior
+import com.subtracks.data.repo.DownloadRepository
 import com.subtracks.data.repo.LibraryRepository
 import com.subtracks.data.repo.SourceRepository
+import com.subtracks.platform.epochSeconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,6 +71,7 @@ enum class PlayerCommand {
 class PlaybackController(
     private val sources: SourceRepository,
     private val library: LibraryRepository,
+    private val downloads: DownloadRepository? = null,
 ) : PlayerStatusListener {
     data class State(
         val queue: List<Song> = emptyList(),
@@ -133,6 +137,20 @@ class PlaybackController(
 
     suspend fun playSingle(song: Song) {
         playQueue(listOf(song), 0, false)
+    }
+
+    suspend fun playListForTap(
+        songs: List<Song>,
+        startAt: Int = 0,
+    ) {
+        if (songs.isEmpty()) return
+        val shuffle =
+            when (sources.preferences.value.songTapBehavior) {
+                SongTapBehavior.InOrder -> false
+                SongTapBehavior.Shuffle -> true
+                SongTapBehavior.KeepShuffle -> _state.value.shuffleEnabled
+            }
+        playQueue(songs, startAt, shuffle)
     }
 
     suspend fun playQueue(
@@ -312,6 +330,18 @@ class PlaybackController(
             PlayerStatus.Completed -> {
                 val current = _state.value
                 if (current.queue.isEmpty()) return
+                val finished = current.current
+                if (finished != null && sources.preferences.value.scrobbling && !sources.preferences.value.offlineMode) {
+                    commandScope.launch {
+                        runCatching {
+                            val config = sources.activeConfig()
+                            if (config != null) {
+                                val (source, _) = sources.buildSource(config)
+                                source.scrobble(finished.id, submission = true, time = epochSeconds())
+                            }
+                        }
+                    }
+                }
                 when {
                     current.repeatMode == RepeatMode.One -> commandScope.launch { startCurrent() }
                     current.hasNext || current.repeatMode == RepeatMode.All -> commandScope.launch { next() }
@@ -355,13 +385,23 @@ class PlaybackController(
         val config = sources.activeConfig() ?: return
         val (source, _) = sources.buildSource(config)
         val coverId = if (song.albumId != null) library.album(config.id, song.albumId)?.coverArt else null
+        val localPath = downloads?.localPath(config.id, song.id)
         _coverArt.value = coverId
         _progress.value = PlayerProgress()
+        if (localPath == null && sources.preferences.value.offlineMode) {
+            onError("Offline mode is on")
+            return
+        }
         sink?.play(
-            streamUrl = source.streamUri(song.id),
+            streamUrl = localPath ?: source.streamUri(song.id),
             title = song.title,
             artist = song.artist,
             coverUrl = source.coverArtUri(coverId, thumbnail = false),
         )
+        if (sources.preferences.value.scrobbling && !sources.preferences.value.offlineMode) {
+            commandScope.launch {
+                runCatching { source.scrobble(song.id, submission = false) }
+            }
+        }
     }
 }

@@ -29,11 +29,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.subtracks.data.model.DownloadList
+import com.subtracks.data.model.DownloadStatus
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.Song
 import com.subtracks.di.AppContainer
 import com.subtracks.resources.Res
+import com.subtracks.resources.actions_download
 import com.subtracks.resources.controls_play
+import com.subtracks.resources.delete_download
 import com.subtracks.resources.controls_shuffle
 import com.subtracks.resources.navigation_back
 import com.subtracks.resources.playlist_duration_hours
@@ -43,6 +47,7 @@ import com.subtracks.resources.resources_song_count
 import com.subtracks.ui.components.AppIcons
 import com.subtracks.ui.components.CoverArt
 import com.subtracks.ui.components.LoadingState
+import com.subtracks.ui.components.SongActionsDialog
 import com.subtracks.ui.components.SongRow
 import com.subtracks.ui.playback.MiniPlayer
 import kotlinx.coroutines.launch
@@ -62,6 +67,12 @@ fun PlaylistDetailScreen(
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     val playback by container.playbackController.state.collectAsState()
+    val allDownloads by container.downloadRepository.entries.collectAsState()
+    var actionSong by remember { mutableStateOf<Song?>(null) }
+    val playlistDownloads = allDownloads.filter { it.sourceId == sourceId && songs.any { song -> song.id == it.songId } }
+    val allDownloaded = songs.isNotEmpty() && songs.all { song ->
+        playlistDownloads.any { it.songId == song.id && it.status == DownloadStatus.Completed }
+    }
 
     LaunchedEffect(sourceId, playlistId) {
         loading = true
@@ -148,6 +159,33 @@ fun PlaylistDetailScreen(
                             Text(stringResource(Res.string.controls_shuffle))
                         }
                     }
+                    if (songs.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                if (allDownloaded) {
+                                    container.downloadRepository.deleteSongs(sourceId, songs.map { it.id })
+                                } else {
+                                    container.downloadRepository.downloadSongs(
+                                        sourceId = sourceId,
+                                        songs = songs,
+                                        list = DownloadList.Playlist,
+                                        refId = playlistId,
+                                        refName = loadedPlaylist.name,
+                                        refCoverArt = loadedPlaylist.coverArt,
+                                    )
+                                }
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (allDownloaded) AppIcons.Delete else AppIcons.ArrowDownward,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(if (allDownloaded) Res.string.delete_download else Res.string.actions_download))
+                        }
+                    }
                 }
             }
         }
@@ -164,6 +202,8 @@ fun PlaylistDetailScreen(
                         coverArtId = playlist?.coverArt,
                         trackNumber = (index + 1).toLong(),
                         isPlaying = playback.current?.id == song.id,
+                        download = playlistDownloads.firstOrNull { it.songId == song.id },
+                        onMoreClick = { actionSong = song },
                         onClick = {
                             scope.launch { container.playbackController.playPlaylist(sourceId, playlistId, index) }
                         },
@@ -176,6 +216,15 @@ fun PlaylistDetailScreen(
         if (playback.current != null) {
             MiniPlayer(container = container, sourceId = sourceId, onClick = onOpenNowPlaying)
         }
+    }
+
+    actionSong?.let { song ->
+        SongActionsDialog(
+            song = song,
+            sourceId = sourceId,
+            container = container,
+            onDismiss = { actionSong = null },
+        )
     }
 }
 

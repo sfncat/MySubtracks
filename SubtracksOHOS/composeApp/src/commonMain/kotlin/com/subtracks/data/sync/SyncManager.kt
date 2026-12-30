@@ -61,6 +61,7 @@ class SyncManager(
     }
 
     private suspend fun performSync() {
+        check(!sourceRepository.preferences.value.offlineMode) { "Offline mode is on" }
         val config = sourceRepository.activeConfig() ?: return
         val (source, _) = sourceRepository.buildSource(config)
         val sourceId = config.id

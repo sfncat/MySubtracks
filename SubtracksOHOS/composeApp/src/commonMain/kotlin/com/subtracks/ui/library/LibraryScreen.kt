@@ -82,6 +82,7 @@ import com.subtracks.ui.components.LoadingState
 import com.subtracks.ui.components.PlaylistRow
 import com.subtracks.ui.components.SearchField
 import com.subtracks.ui.components.ShuffleFab
+import com.subtracks.ui.components.SongActionsDialog
 import com.subtracks.ui.components.SongRow
 import com.subtracks.ui.home.HomeScreen
 import com.subtracks.ui.home.HomeSection
@@ -119,6 +120,9 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val syncStatus by container.syncManager.status.collectAsState()
     val playback by container.playbackController.state.collectAsState()
+    val prefs by container.sourceRepository.preferences.collectAsState()
+    val allDownloads by container.downloadRepository.entries.collectAsState()
+    var actionSong by remember { mutableStateOf<Song?>(null) }
 
     var tab by remember { mutableStateOf(LibraryTab.Home) }
     var homeFeed by remember { mutableStateOf<HomeFeed?>(null) }
@@ -178,19 +182,19 @@ fun LibraryScreen(
     }
 
     val trimmedQuery = query.trim()
-    val displayedAlbums = remember(albums, trimmedQuery, albumSort, albumAscending) {
+    val displayedAlbums = remember(albums, trimmedQuery, albumSort, albumAscending, prefs.sortNameMode) {
         val filtered = if (trimmedQuery.isEmpty()) {
             albums
         } else {
             albums.filter { it.name.contains(trimmedQuery, ignoreCase = true) || it.albumArtist?.contains(trimmedQuery, ignoreCase = true) == true }
         }
-        sortAlbums(filtered, albumSort, albumAscending)
+        sortAlbums(filtered, albumSort, albumAscending, prefs.sortNameMode)
     }
-    val displayedArtists = remember(artists, trimmedQuery, artistSort, artistAscending) {
+    val displayedArtists = remember(artists, trimmedQuery, artistSort, artistAscending, prefs.sortNameMode) {
         val filtered = if (trimmedQuery.isEmpty()) artists else artists.filter { it.name.contains(trimmedQuery, ignoreCase = true) }
-        sortArtists(filtered, artistSort, artistAscending)
+        sortArtists(filtered, artistSort, artistAscending, prefs.sortNameMode)
     }
-    val displayedSongs = remember(songs, trimmedQuery, songSort, songAscending) {
+    val displayedSongs = remember(songs, trimmedQuery, songSort, songAscending, prefs.sortNameMode) {
         val filtered = if (trimmedQuery.isEmpty()) {
             songs
         } else {
@@ -200,7 +204,7 @@ fun LibraryScreen(
                     it.album?.contains(trimmedQuery, ignoreCase = true) == true
             }
         }
-        sortSongs(filtered, songSort, songAscending)
+        sortSongs(filtered, songSort, songAscending, prefs.sortNameMode)
     }
     val displayedPlaylists = remember(playlists, trimmedQuery, playlistSort, playlistAscending) {
         val filtered = if (trimmedQuery.isEmpty()) playlists else playlists.filter { it.name.contains(trimmedQuery, ignoreCase = true) }
@@ -422,6 +426,7 @@ fun LibraryScreen(
                         onPlaySong = { song ->
                             scope.launch { playSongInContext(container, sourceId, song) }
                         },
+                        onSongMore = { song -> actionSong = song },
                         onSync = startSync,
                     )
                 }
@@ -505,6 +510,7 @@ fun LibraryScreen(
                                         name = artist.name,
                                         modifier = Modifier.size(52.dp),
                                         corner = 26.dp,
+                                        imageUrl = artist.artistImageUrl,
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
@@ -546,8 +552,10 @@ fun LibraryScreen(
                                     coverArtId = null,
                                     trackNumber = (index + 1).toLong(),
                                     isPlaying = playback.current?.id == song.id,
+                                    download = allDownloads.firstOrNull { it.sourceId == sourceId && it.songId == song.id },
+                                    onMoreClick = { actionSong = song },
                                     onClick = {
-                                        scope.launch { container.playbackController.playQueue(displayedSongs, index) }
+                                        scope.launch { container.playbackController.playListForTap(displayedSongs, index) }
                                     },
                                 )
                             }
@@ -612,6 +620,17 @@ fun LibraryScreen(
                 onClick = onOpenNowPlaying,
             )
         }
+    }
+
+    actionSong?.let { song ->
+        SongActionsDialog(
+            song = song,
+            sourceId = sourceId,
+            container = container,
+            onDismiss = { actionSong = null },
+            onOpenAlbum = onOpenAlbum,
+            onOpenArtist = onOpenArtist,
+        )
     }
 }
 

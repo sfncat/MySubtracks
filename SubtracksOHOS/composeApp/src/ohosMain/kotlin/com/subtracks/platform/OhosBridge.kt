@@ -51,6 +51,12 @@ interface OhosPrefsSink {
     fun onResult(entriesJson: String?, error: String?)
 }
 
+/** Result of a sandbox file write/delete; on write [path] is the absolute sandbox path. */
+@KNExportInterface
+interface OhosFileSink {
+    fun onResult(path: String?, error: String?)
+}
+
 /** Persistent ArkTS -> Kotlin callback for AVPlayer state machine, progress and AVSession commands. */
 @KNExportInterface
 interface OhosPlayerEventSink {
@@ -78,6 +84,15 @@ interface OhosPlatformServices {
         key: String,
         sink: OhosPrefsSink,
     )
+    fun fileWriteBase64(
+        relativePath: String,
+        bodyBase64: String,
+        sink: OhosFileSink,
+    )
+    fun fileDelete(
+        relativePath: String,
+        sink: OhosFileSink,
+    )
     fun playerPlay(
         streamUrl: String,
         title: String,
@@ -90,6 +105,7 @@ interface OhosPlatformServices {
     fun playerStop()
     fun playerSeek(positionMs: Int)
     fun playerRelease()
+    fun setKeepScreenOn(enabled: Boolean)
 }
 
 private var installedServices: OhosPlatformServices? = null

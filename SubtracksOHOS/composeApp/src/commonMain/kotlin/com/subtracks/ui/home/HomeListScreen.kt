@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.AlbumSongItem
 import com.subtracks.data.model.Artist
+import com.subtracks.data.model.Song
 import com.subtracks.data.sync.SyncManager
 import com.subtracks.di.AppContainer
 import com.subtracks.resources.Res
@@ -45,6 +46,7 @@ import com.subtracks.ui.components.ArtistRow
 import com.subtracks.ui.components.EmptyState
 import com.subtracks.ui.components.LoadingState
 import com.subtracks.ui.components.ShuffleFab
+import com.subtracks.ui.components.SongActionsDialog
 import com.subtracks.ui.components.SongRow
 import com.subtracks.ui.playback.MiniPlayer
 import kotlinx.coroutines.launch
@@ -71,6 +73,8 @@ fun HomeListScreen(
     val scope = rememberCoroutineScope()
     val syncStatus by container.syncManager.status.collectAsState()
     val playback by container.playbackController.state.collectAsState()
+    val allDownloads by container.downloadRepository.entries.collectAsState()
+    var actionSong by remember { mutableStateOf<Song?>(null) }
     var loading by remember { mutableStateOf(true) }
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
@@ -183,9 +187,11 @@ fun HomeListScreen(
                             sourceId = sourceId,
                             coverArtId = item.coverArt,
                             isPlaying = playback.current?.id == item.song.id,
+                            download = allDownloads.firstOrNull { it.sourceId == sourceId && it.songId == item.song.id },
+                            onMoreClick = { actionSong = item.song },
                             onClick = {
                                 scope.launch {
-                                    container.playbackController.playQueue(songs.map { it.song }, index)
+                                    container.playbackController.playListForTap(songs.map { it.song }, index)
                                 }
                             },
                         )
@@ -246,5 +252,16 @@ fun HomeListScreen(
         if (playback.current != null) {
             MiniPlayer(container = container, sourceId = sourceId, onClick = onOpenNowPlaying)
         }
+    }
+
+    actionSong?.let { song ->
+        SongActionsDialog(
+            song = song,
+            sourceId = sourceId,
+            container = container,
+            onDismiss = { actionSong = null },
+            onOpenAlbum = onOpenAlbum,
+            onOpenArtist = onOpenArtist,
+        )
     }
 }

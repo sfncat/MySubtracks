@@ -6,6 +6,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,9 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import com.subtracks.data.prefs.SyncMode
 import com.subtracks.di.AppContainer
 import com.subtracks.platform.LogLevel
 import com.subtracks.platform.platformLog
+import com.subtracks.ui.downloads.DownloadsScreen
 import com.subtracks.ui.home.HomeListRequest
 import com.subtracks.ui.home.HomeListScreen
 import com.subtracks.ui.home.HomeSection
@@ -31,17 +34,21 @@ import com.subtracks.ui.settings.AddServerScreen
 import com.subtracks.ui.settings.LicensesScreen
 import com.subtracks.ui.settings.SettingsScreen
 import com.subtracks.ui.theme.SubtracksTheme
+import kotlinx.coroutines.delay
 
-private enum class Route { Library, Settings, AddServer, Licenses, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue, Search, HomeList }
+private enum class Route { Library, Settings, AddServer, Licenses, Downloads, AlbumDetail, ArtistDetail, PlaylistDetail, NowPlaying, Queue, Search, HomeList }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun App(container: AppContainer) {
     SubtracksTheme {
+        val prefs by container.sourceRepository.preferences.collectAsState()
         var initialized by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             runCatching { container.sourceRepository.initialize() }
                 .onFailure { platformLog(LogLevel.Error, "app", "settings load failed: ${it.message}") }
+            runCatching { container.downloadRepository.initialize() }
+                .onFailure { platformLog(LogLevel.Error, "app", "downloads load failed: ${it.message}") }
             initialized = true
         }
         if (!initialized) {
@@ -51,6 +58,17 @@ fun App(container: AppContainer) {
             return@SubtracksTheme
         }
         val activeConfig = container.sourceRepository.activeConfig()
+        LaunchedEffect(initialized, activeConfig?.id, prefs.syncMode, prefs.syncIntervalMinutes, prefs.offlineMode) {
+            if (!initialized || activeConfig == null || prefs.offlineMode || prefs.syncMode == SyncMode.Off) {
+                return@LaunchedEffect
+            }
+            while (true) {
+                delay(prefs.syncIntervalMinutes.coerceAtLeast(1) * 60_000L)
+                if (!prefs.offlineMode) {
+                    runCatching { container.syncManager.sync() }
+                }
+            }
+        }
         var route by remember { mutableStateOf(if (activeConfig == null) Route.AddServer else Route.Library) }
         var selectedAlbumId by remember { mutableStateOf<String?>(null) }
         var selectedArtistId by remember { mutableStateOf<String?>(null) }
@@ -82,6 +100,7 @@ fun App(container: AppContainer) {
                 Route.Settings -> Route.Library
                 Route.AddServer -> if (activeConfig != null) Route.Settings else Route.AddServer
                 Route.Licenses -> Route.Settings
+                Route.Downloads -> Route.Settings
                 Route.NowPlaying -> nowPlayingBackRoute
                 Route.Queue -> Route.NowPlaying
                 Route.Search -> Route.Library
@@ -134,11 +153,20 @@ fun App(container: AppContainer) {
                         route = Route.AddServer
                     },
                     onOpenLicenses = { route = Route.Licenses },
+                    onOpenDownloads = { route = Route.Downloads },
                     onBack = { route = Route.Library },
                 )
             }
             Route.Licenses -> {
                 LicensesScreen(onBack = { route = Route.Settings })
+            }
+            Route.Downloads -> {
+                DownloadsScreen(
+                    container = container,
+                    sourceId = sourceId,
+                    onBack = { route = Route.Settings },
+                    onOpenNowPlaying = openNowPlaying,
+                )
             }
             Route.Library -> {
                 if (activeConfig == null) {

@@ -2,6 +2,7 @@ import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { audio } from '@kit.AudioKit';
 import { avSession } from '@kit.AVSessionKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -33,6 +34,7 @@ interface PlayerBridgeEvent {
 export class OhosPlayerBridge {
   private readonly context: common.UIAbilityContext;
   private avPlayer: media.AVPlayer | undefined = undefined;
+  private localFile: fileIo.File | undefined = undefined;
   private session: avSession.AVSession | undefined = undefined;
   private sessionInitPromise: Promise<void> | undefined = undefined;
   private sink: OhosPlayerEventSink | undefined = undefined;
@@ -107,9 +109,14 @@ export class OhosPlayerBridge {
     this.positionMs = 0;
     this.durationMs = 0;
     const normalizedUrl: string = this.normalizeStreamUrl(streamUrl);
+    const lowerUrl: string = normalizedUrl.toLowerCase();
+    const isLocal: boolean = !lowerUrl.startsWith('http://') && !lowerUrl.startsWith('https://');
     this.currentAssetId = normalizedUrl;
 
-    this.resolveStreamUrl(normalizedUrl)
+    const resolvedPromise: Promise<string> = isLocal
+      ? Promise.resolve(normalizedUrl)
+      : this.resolveStreamUrl(normalizedUrl);
+    resolvedPromise
       .then((resolvedUrl: string) => {
         if (gen !== this.generation) {
           return;
@@ -124,8 +131,15 @@ export class OhosPlayerBridge {
             }
             this.avPlayer = player;
             this.registerPlayerCallbacks(player, gen, title, artist ?? '', coverUrl ?? '');
-            // Assigning url moves AVPlayer to 'initialized'; stateChange callback drives prepare().
-            player.url = resolvedUrl;
+            if (isLocal) {
+              const filePath: string = resolvedUrl.startsWith('file://') ? resolvedUrl.substring(7) : resolvedUrl;
+              const file = fileIo.openSync(filePath, fileIo.OpenMode.READ_ONLY);
+              this.localFile = file;
+              player.url = `fd://${file.fd}`;
+            } else {
+              // Assigning url moves AVPlayer to 'initialized'; stateChange callback drives prepare().
+              player.url = resolvedUrl;
+            }
           });
       })
       .catch((failure: BusinessError) => {
@@ -240,15 +254,23 @@ export class OhosPlayerBridge {
   private async teardownPlayer(): Promise<void> {
     const player = this.avPlayer;
     this.avPlayer = undefined;
-    if (player === undefined) {
-      return;
-    }
-    try {
-      if (player.state !== 'released') {
-        await player.release();
+    if (player !== undefined) {
+      try {
+        if (player.state !== 'released') {
+          await player.release();
+        }
+      } catch (failure) {
+        hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'release: %{public}s', String(failure));
       }
-    } catch (failure) {
-      hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'release: %{public}s', String(failure));
+    }
+    const file = this.localFile;
+    this.localFile = undefined;
+    if (file !== undefined) {
+      try {
+        fileIo.closeSync(file);
+      } catch (failure) {
+        hilog.warn(PLAYER_DOMAIN, PLAYER_TAG, 'close local file: %{public}s', String(failure));
+      }
     }
   }
 

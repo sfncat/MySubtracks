@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,8 +39,12 @@ import androidx.compose.ui.unit.dp
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.ArtistAlbums
+import com.subtracks.data.model.DownloadList
 import com.subtracks.di.AppContainer
 import com.subtracks.resources.Res
+import com.subtracks.resources.actions_download
+import com.subtracks.resources.artist_bio_less
+import com.subtracks.resources.artist_bio_more
 import com.subtracks.resources.artist_section_albums
 import com.subtracks.resources.artist_section_appearances
 import com.subtracks.resources.controls_play
@@ -68,6 +73,8 @@ fun ArtistDetailScreen(
     var artist by remember { mutableStateOf<Artist?>(null) }
     var artistAlbums by remember { mutableStateOf(ArtistAlbums()) }
     var loading by remember { mutableStateOf(true) }
+    var biography by remember { mutableStateOf<String?>(null) }
+    var bioExpanded by remember { mutableStateOf(false) }
     val playback by container.playbackController.state.collectAsState()
 
     LaunchedEffect(sourceId, artistId) {
@@ -75,6 +82,10 @@ fun ArtistDetailScreen(
         artist = container.libraryRepository.artist(sourceId, artistId)
         artistAlbums = container.libraryRepository.artistAlbums(sourceId, artistId)
         loading = false
+    }
+
+    LaunchedEffect(sourceId, artistId) {
+        biography = container.sourceRepository.artistBiography(sourceId, artistId)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -111,6 +122,7 @@ fun ArtistDetailScreen(
                     name = loadedArtist.name,
                     modifier = Modifier.size(112.dp),
                     corner = 56.dp,
+                    imageUrl = loadedArtist.artistImageUrl,
                 )
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -143,6 +155,44 @@ fun ArtistDetailScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(Res.string.controls_shuffle))
                         }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val songs = container.libraryRepository.artistSongs(sourceId, artistId)
+                            if (songs.isNotEmpty()) {
+                                container.downloadRepository.downloadSongs(
+                                    sourceId = sourceId,
+                                    songs = songs,
+                                    list = DownloadList.Artist,
+                                    refId = artistId,
+                                    refName = loadedArtist.name,
+                                    refCoverArt = loadedArtist.coverArt,
+                                )
+                            }
+                        }
+                    }) {
+                        Icon(AppIcons.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(Res.string.actions_download))
+                    }
+                }
+            }
+        }
+
+        val bio = biography
+        if (!bio.isNullOrBlank()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text(
+                    text = bio,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (bioExpanded) Int.MAX_VALUE else 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (bio.length > 240) {
+                    TextButton(onClick = { bioExpanded = !bioExpanded }) {
+                        Text(stringResource(if (bioExpanded) Res.string.artist_bio_less else Res.string.artist_bio_more))
                     }
                 }
             }

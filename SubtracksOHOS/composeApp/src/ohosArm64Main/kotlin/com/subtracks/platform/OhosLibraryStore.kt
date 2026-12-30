@@ -236,6 +236,39 @@ class OhosLibraryStore : LibraryStore {
         ) { m -> decodeSong(sourceId, m) }
     }
 
+    override suspend fun setSongStar(
+        sourceId: Long,
+        songId: String,
+        starred: Long?,
+    ) {
+        ensureSchema()
+        executeBatch(
+            listOf(Statement("UPDATE $SONGS SET starred = ? WHERE sourceId = ? AND id = ?", listOf(starred, sourceId, songId))),
+        )
+    }
+
+    override suspend fun setAlbumStar(
+        sourceId: Long,
+        albumId: String,
+        starred: Long?,
+    ) {
+        ensureSchema()
+        executeBatch(
+            listOf(Statement("UPDATE $ALBUMS SET starred = ? WHERE sourceId = ? AND id = ?", listOf(starred, sourceId, albumId))),
+        )
+    }
+
+    override suspend fun setArtistStar(
+        sourceId: Long,
+        artistId: String,
+        starred: Long?,
+    ) {
+        ensureSchema()
+        executeBatch(
+            listOf(Statement("UPDATE $ARTISTS SET starred = ? WHERE sourceId = ? AND id = ?", listOf(starred, sourceId, artistId))),
+        )
+    }
+
     private suspend fun <T> replaceRows(
         sourceId: Long,
         table: String,

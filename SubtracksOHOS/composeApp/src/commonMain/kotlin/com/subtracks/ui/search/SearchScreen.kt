@@ -34,6 +34,7 @@ import com.subtracks.data.model.Album
 import com.subtracks.data.model.AlbumSongItem
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.Playlist
+import com.subtracks.data.model.Song
 import com.subtracks.data.sync.SyncManager
 import com.subtracks.di.AppContainer
 import com.subtracks.resources.Res
@@ -51,6 +52,7 @@ import com.subtracks.ui.components.EmptyState
 import com.subtracks.ui.components.LoadingState
 import com.subtracks.ui.components.PlaylistRow
 import com.subtracks.ui.components.SearchField
+import com.subtracks.ui.components.SongActionsDialog
 import com.subtracks.ui.components.SongRow
 import com.subtracks.ui.playback.MiniPlayer
 import kotlinx.coroutines.delay
@@ -89,6 +91,8 @@ fun SearchScreen(
     val scope = rememberCoroutineScope()
     val syncStatus by container.syncManager.status.collectAsState()
     val playback by container.playbackController.state.collectAsState()
+    val allDownloads by container.downloadRepository.entries.collectAsState()
+    var actionSong by remember { mutableStateOf<Song?>(null) }
     val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
     var filters by remember { mutableStateOf(SearchFilter.entries.toSet()) }
@@ -219,16 +223,12 @@ fun SearchScreen(
                                 sourceId = sourceId,
                                 coverArtId = item.coverArt,
                                 isPlaying = playback.current?.id == item.song.id,
+                                download = allDownloads.firstOrNull { it.sourceId == sourceId && it.songId == item.song.id },
+                                onMoreClick = { actionSong = item.song },
                                 onClick = {
                                     scope.launch {
-                                        val albumId = item.song.albumId
-                                        if (albumId != null) {
-                                            val albumSongs = container.libraryRepository.albumSongs(sourceId, albumId)
-                                            val index = albumSongs.indexOfFirst { it.id == item.song.id }.coerceAtLeast(0)
-                                            container.playbackController.playAlbum(sourceId, albumId, index)
-                                        } else {
-                                            container.playbackController.playSingle(item.song)
-                                        }
+                                        val index = results.songs.indexOfFirst { it.song.id == item.song.id }.coerceAtLeast(0)
+                                        container.playbackController.playListForTap(results.songs.map { it.song }, index)
                                     }
                                 },
                             )
@@ -241,6 +241,17 @@ fun SearchScreen(
         if (playback.current != null) {
             MiniPlayer(container = container, sourceId = sourceId, onClick = onOpenNowPlaying)
         }
+    }
+
+    actionSong?.let { song ->
+        SongActionsDialog(
+            song = song,
+            sourceId = sourceId,
+            container = container,
+            onDismiss = { actionSong = null },
+            onOpenAlbum = onOpenAlbum,
+            onOpenArtist = onOpenArtist,
+        )
     }
 }
 

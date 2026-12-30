@@ -56,6 +56,28 @@ class CoverArtLoader(
         }
     }
 
+    suspend fun loadUrl(url: String?): ImageBitmap? {
+        if (url.isNullOrBlank()) return null
+        val key = "url:$url"
+        mutex.withLock { cache.remove(key)?.also { cache[key] = it } }?.let { return it }
+        return runCatching {
+            val bytes = http.getBytes(url, timeoutMs = COVER_TIMEOUT_MS)
+            decodeImageBitmap(bytes)
+        }.onFailure {
+            platformLog(LogLevel.Warn, "coverart", "load url failed for $key: ${it.message}")
+        }.getOrNull().also { bitmap ->
+            if (bitmap != null) {
+                mutex.withLock {
+                    cache[key] = bitmap
+                    while (cache.size > maxEntries) {
+                        val eldest = cache.keys.first()
+                        cache.remove(eldest)
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun clear() = mutex.withLock { cache.clear() }
 
     companion object {

@@ -1,12 +1,14 @@
 package com.subtracks.di
 
 import com.subtracks.data.repo.CoverArtLoader
+import com.subtracks.data.repo.DownloadRepository
 import com.subtracks.data.repo.LibraryRepository
 import com.subtracks.data.repo.SourceRepository
 import com.subtracks.data.sync.SyncManager
 import com.subtracks.platform.createHttpTransport
 import com.subtracks.platform.createKeyValueStore
 import com.subtracks.platform.createLibraryStore
+import com.subtracks.platform.createLocalFileStore
 import com.subtracks.platform.createPlayerSink
 import com.subtracks.platform.createXmlParser
 import com.subtracks.playback.PlaybackController
@@ -25,9 +27,12 @@ class AppContainer {
         )
     }
     val libraryRepository by lazy { LibraryRepository(store) }
+    val downloadRepository by lazy {
+        DownloadRepository(prefs, http, libraryRepository, sourceRepository, createLocalFileStore())
+    }
     val coverArtLoader by lazy { CoverArtLoader(sourceRepository, http) }
     val syncManager by lazy { SyncManager(sourceRepository, store) }
     val playbackController by lazy {
-        PlaybackController(sourceRepository, libraryRepository).also { it.attach(createPlayerSink()) }
+        PlaybackController(sourceRepository, libraryRepository, downloadRepository).also { it.attach(createPlayerSink()) }
     }
 }

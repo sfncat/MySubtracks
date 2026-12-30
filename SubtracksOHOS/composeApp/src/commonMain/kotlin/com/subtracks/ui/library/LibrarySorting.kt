@@ -4,6 +4,7 @@ import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.Song
+import com.subtracks.data.prefs.SortNameMode
 import com.subtracks.resources.Res
 import com.subtracks.resources.resources_sort_by_added
 import com.subtracks.resources.resources_sort_by_artist
@@ -51,14 +52,33 @@ enum class PlaylistSort(
     Updated(Res.string.resources_sort_by_updated, descendingByDefault = true),
 }
 
+private fun sortKey(
+    sortName: String,
+    regularName: String,
+    mode: SortNameMode,
+): String =
+    when (mode) {
+        SortNameMode.SortName -> sortName.ifBlank { regularName }
+        SortNameMode.Name -> regularName.ifBlank { sortName }
+        SortNameMode.NonLatin -> {
+            val value = sortName.ifBlank { regularName }
+            val first = value.firstOrNull()
+            if (first != null && first.code > 0x7F) value else regularName.ifBlank { sortName }
+        }
+    }.lowercase()
+
 fun sortAlbums(
     albums: List<Album>,
     sort: AlbumSort,
     ascending: Boolean,
+    mode: SortNameMode = SortNameMode.Name,
 ): List<Album> {
     val comparator: Comparator<Album> = when (sort) {
-        AlbumSort.Name -> compareBy { it.sortName.ifBlank { it.name }.lowercase() }
-        AlbumSort.Artist -> compareBy({ it.albumArtistSort.ifBlank { it.albumArtist.orEmpty() }.lowercase() }, { it.sortName.ifBlank { it.name }.lowercase() })
+        AlbumSort.Name -> compareBy { sortKey(it.sortName, it.name, mode) }
+        AlbumSort.Artist -> compareBy(
+            { sortKey(it.albumArtistSort, it.albumArtist.orEmpty(), mode) },
+            { sortKey(it.sortName, it.name, mode) },
+        )
         AlbumSort.Year -> compareBy { it.year ?: 0L }
         AlbumSort.Added -> compareBy { it.created }
         AlbumSort.Starred -> compareBy { it.starred ?: 0L }
@@ -70,9 +90,10 @@ fun sortArtists(
     artists: List<Artist>,
     sort: ArtistSort,
     ascending: Boolean,
+    mode: SortNameMode = SortNameMode.Name,
 ): List<Artist> {
     val comparator: Comparator<Artist> = when (sort) {
-        ArtistSort.Name -> compareBy { it.sortName.ifBlank { it.name }.lowercase() }
+        ArtistSort.Name -> compareBy { sortKey(it.sortName, it.name, mode) }
         ArtistSort.AlbumCount -> compareBy { it.albumCount }
         ArtistSort.Starred -> compareBy { it.starred ?: 0L }
     }
@@ -83,10 +104,14 @@ fun sortSongs(
     songs: List<Song>,
     sort: SongSort,
     ascending: Boolean,
+    mode: SortNameMode = SortNameMode.Name,
 ): List<Song> {
     val comparator: Comparator<Song> = when (sort) {
-        SongSort.Title -> compareBy { it.sortName.ifBlank { it.title }.lowercase() }
-        SongSort.Artist -> compareBy({ it.artistSort.ifBlank { it.artist.orEmpty() }.lowercase() }, { it.sortName.ifBlank { it.title }.lowercase() })
+        SongSort.Title -> compareBy { sortKey(it.sortName, it.title, mode) }
+        SongSort.Artist -> compareBy(
+            { sortKey(it.artistSort, it.artist.orEmpty(), mode) },
+            { sortKey(it.sortName, it.title, mode) },
+        )
         SongSort.Added -> compareBy { it.created }
     }
     return songs.sortedWith(if (ascending) comparator else comparator.reversed())

@@ -1,5 +1,7 @@
 package com.subtracks.ui.playback
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +18,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,10 +31,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subtracks.di.AppContainer
+import com.subtracks.platform.setKeepScreenOn
 import com.subtracks.playback.RepeatMode
 import com.subtracks.resources.Res
 import com.subtracks.resources.controls_next
@@ -48,6 +55,7 @@ import com.subtracks.ui.components.CoverArt
 import com.subtracks.ui.components.EmptyState
 import com.subtracks.ui.components.artistSubtitle
 import com.subtracks.ui.components.formatDurationMs
+import com.subtracks.ui.theme.rememberArtworkColors
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -65,8 +73,21 @@ fun NowPlayingScreen(
     val scope = rememberCoroutineScope()
     val song = playback.current
     var dragFraction by remember(song?.id) { mutableStateOf<Float?>(null) }
+    val artworkColors = rememberArtworkColors(container, sourceId, coverArtId)
+    val prefs by container.sourceRepository.preferences.collectAsState()
+    LaunchedEffect(prefs.keepScreenOn) { setKeepScreenOn(prefs.keepScreenOn) }
+    DisposableEffect(Unit) {
+        onDispose { setKeepScreenOn(false) }
+    }
+    val backgroundTop = artworkColors?.surfaceVariant ?: MaterialTheme.colorScheme.background
+    val backgroundBottom = artworkColors?.surface ?: MaterialTheme.colorScheme.background
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(backgroundTop, backgroundBottom)))
+            .padding(horizontal = 16.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -117,6 +138,7 @@ fun NowPlayingScreen(
         Text(
             text = song.title,
             style = MaterialTheme.typography.headlineSmall,
+            color = artworkColors?.onSurface ?: MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -183,15 +205,20 @@ fun NowPlayingScreen(
                     modifier = Modifier.size(32.dp),
                 )
             }
-            FilledIconButton(
+            Surface(
                 onClick = { if (playback.isPlaying) controller.pause() else controller.resume() },
+                shape = CircleShape,
+                color = artworkColors?.primary ?: MaterialTheme.colorScheme.primary,
+                contentColor = artworkColors?.onPrimary ?: MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(64.dp),
             ) {
-                Icon(
-                    imageVector = if (playback.isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
-                    contentDescription = stringResource(if (playback.isPlaying) Res.string.controls_pause else Res.string.controls_play),
-                    modifier = Modifier.size(36.dp),
-                )
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (playback.isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
+                        contentDescription = stringResource(if (playback.isPlaying) Res.string.controls_pause else Res.string.controls_play),
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
             }
             IconButton(
                 onClick = { scope.launch { controller.next() } },

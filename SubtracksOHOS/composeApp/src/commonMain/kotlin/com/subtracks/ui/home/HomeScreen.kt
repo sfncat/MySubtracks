@@ -87,6 +87,7 @@ fun HomeScreen(
     onOpenGenre: (String) -> Unit,
     onOpenDecade: (Long) -> Unit,
     onPlaySong: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
     onSync: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -129,6 +130,7 @@ fun HomeScreen(
             container = container,
             sourceId = sourceId,
             onPlaySong = onPlaySong,
+            onSongMore = onSongMore,
             onOpenSection = onOpenSection,
         )
         albumRow(
@@ -263,6 +265,7 @@ private fun LazyListScope.starredSongsRow(
     container: AppContainer,
     sourceId: Long,
     onPlaySong: (Song) -> Unit,
+    onSongMore: (Song) -> Unit,
     onOpenSection: (HomeSection) -> Unit,
 ) {
     if (songs.isEmpty()) return
@@ -275,6 +278,7 @@ private fun LazyListScope.starredSongsRow(
             container = container,
             sourceId = sourceId,
             coverArtId = item.coverArt,
+            onMoreClick = { onSongMore(item.song) },
             onClick = { onPlaySong(item.song) },
         )
     }
@@ -402,6 +406,7 @@ private fun HomeArtistTile(
             name = artist.name,
             modifier = Modifier.size(104.dp),
             corner = 52.dp,
+            imageUrl = artist.artistImageUrl,
         )
         Spacer(Modifier.height(6.dp))
         Text(

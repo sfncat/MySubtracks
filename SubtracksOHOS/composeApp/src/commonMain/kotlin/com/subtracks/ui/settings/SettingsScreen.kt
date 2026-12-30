@@ -58,6 +58,7 @@ import com.subtracks.resources.download_quality
 import com.subtracks.resources.download_status_summary
 import com.subtracks.resources.downloads_title
 import com.subtracks.resources.edit_source_description
+import com.subtracks.resources.manage_downloads
 import com.subtracks.resources.maximum_bitrate
 import com.subtracks.resources.navigation_back
 import com.subtracks.resources.navigation_tabs_settings
@@ -155,6 +156,7 @@ fun SettingsScreen(
     onAddServer: () -> Unit,
     onEditServer: (Long) -> Unit,
     onOpenLicenses: () -> Unit,
+    onOpenDownloads: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -349,6 +351,12 @@ fun SettingsScreen(
                     ),
                     checked = prefs.downloadOverMetered,
                     onCheckedChange = { allowed -> update { it.copy(downloadOverMetered = allowed) } },
+                )
+            }
+            item {
+                SettingsRow(
+                    title = stringResource(Res.string.manage_downloads),
+                    onClick = onOpenDownloads,
                 )
             }
 

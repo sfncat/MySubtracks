@@ -6,7 +6,7 @@
 
 | Android 层 | 行数 | 移植方式 | 目标 |
 |---|---:|---|---|
-| `ui/`（Compose + Material3） | 15,029 | 前三批已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Home 推荐流与 More 列表、独立 Search、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue、完整 Settings 与 Add/Edit Server；Downloads 页面、动态专辑配色、context menu 等待后续批次 | `commonMain/ui/` + `composeResources/` |
+| `ui/`（Compose + Material3） | 15,029 | 主体已移植：主题/排版、Compose Resources、通用组件、Library 四分类与搜索排序、Home 推荐流与 More 列表、独立 Search、Album/Artist/Playlist 详情、MiniPlayer/NowPlaying/Queue、完整 Settings 与 Add/Edit Server、Downloads 与歌曲更多操作、动态封面配色与艺术家 bio/图片 | `commonMain/ui/` + `composeResources/` |
 | `data/repo/` | 3,872 | 剥离 Room Flow/Paging，保留队列/同步编排语义 | `commonMain/data/repo/` |
 | `playback/`（Media3 等） | 3,450 | 保留 `ReplayGain` 算法；播放器换成 `PlayerSink` + AVPlayer | `commonMain/playback/` + `ohosMain` |
 | `data/db/`（Room 3 + FTS5） | 3,313 | 仅取 Room schema v9 的 DDL 为 `Schema.kt`；DAO 换成 `LibraryStore` | `commonMain/data/db/Schema.kt` |
@@ -50,7 +50,14 @@
 | `ui/settings/SettingsScreen.kt` | Android `SettingsScreen.kt` + `SettingsViewModel.kt` + `ReplayGainControls.kt` | 服务器/网络/同步/曲库/播放/下载/故障排查/关于分区；质量、同步模式/间隔/并发、ReplayGain 模式与 preamp、排序名、Song tap 等选择对话框；开关与持久化 |
 | `ui/settings/AddServerScreen.kt` | Android `AddSourceScreen.kt` + `AddSourceViewModel.kt` | 新增/编辑服务器表单、测试连接（token 回退提示）、保存、删除确认、活动服务器保护；`App.kt` 增加编辑路由与返回 Settings |
 | `ui/settings/LicensesScreen.kt` | Android `LicensesScreen.kt` | 简化静态许可说明页（未引入 aboutlibraries） |
-| `data/prefs/PreferencesModel.kt` + `SourceRepository` | Android `UserPreferences.kt` + `SourceRepository.kt` | 补齐设置字段与持久化键；新增 `sourceConfigOnce`/`updateServer`/`deleteSource`/`ping`；服务器地址规范化、活动服务器保护 |
+| `data/prefs/PreferencesModel.kt` + `SourceRepository` | Android `UserPreferences.kt` + `SourceRepository.kt` | 补齐设置字段与持久化键；新增 `sourceConfigOnce`/`updateServer`/`deleteSource`/`ping`/`setStar`/`artistBiography`；服务器地址规范化、活动服务器保护 |
+| `data/model/Download.kt` + `data/repo/DownloadRepository.kt` | Android `Download.kt` + `DownloadRepository.kt`/`DownloadEngine` | 简化实现：整首 HTTP 下载到应用沙箱 `downloads/<sourceId>/`，元数据持久化到 Preferences，支持进度/完成/失败、删除、重试、按列表批量下载；不保留断点续传/Work 通知 |
+| `platform/LocalFileStore` + `OhosFileStore` + ArkTS `fileWriteBase64`/`fileDelete` | Android 文件存储 | 新增 AKInterop 文件桥；`OhosPlayerBridge` 识别本地路径并用 `fileIo.openSync` + `fd://` 播放下载文件；Android 参考实现为内存 store |
+| `ui/downloads/DownloadsScreen.kt` | Android `DownloadsScreen.kt` + `DownloadsViewModel.kt` | 下载中/失败/已完成分区，艺术家/专辑可折叠树、字节汇总、单曲/专辑删除、失败重试、点击播放本地歌曲 |
+| `ui/components/ItemActionsDialog.kt` | Android `ItemContextMenu.kt` + `SongInfoDialog.kt` | 歌曲更多操作对话框：Play next、Add to queue、Download/Delete/Retry、Star/Unstar、Open album/artist、Info；SongRow 右侧更多按钮与下载状态徽标 |
+| `ui/theme/ArtworkTheme.kt` | Android `ArtworkTheme.kt`/`ArtworkSeedCache.kt` | 从封面 `ImageBitmap.toPixelMap()` 采样生成深色配色，NowPlaying 背景与主按钮使用动态色；不持久化 seed |
+| `ui/library/ArtistDetailScreen.kt`（更新） | Android 同名 | 加载并折叠展示 artist bio；`CoverArtLoader.loadUrl` 支持 `Artist.artistImageUrl` 头像 |
+| 播放/同步设置生效 | Android `SyncManager`/`PlaybackController` | 自动同步协程按 `syncMode`/`syncIntervalMinutes` 定时触发；离线模式阻止同步/在线播放/下载；`songTapBehavior` 影响列表点歌；`sortNameMode` 影响 Library 排序；`scrobbling` 在开始/完成时上报 now playing/submission；`keepScreenOn` 经 `window.setWindowKeepScreenOn` 生效 |
 
 ## 3. `expect/actual` 平台契约（8 对，全部配对）
 
@@ -115,9 +122,10 @@
 
 | 项 | 说明 |
 |---|---|
-| 剩余 UI 迁移 | 后续批次继续移植 Android `ui/`：Downloads 页面与下载仓库、动态专辑配色（ArtworkTheme/ArtworkSeedCache）、队列/歌曲 context menu、歌曲信息与收藏操作；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
-| 设置项生效 | 设置字段已持久化；自动同步定时器（syncMode/syncInterval）、keepScreenOn、sortNameMode/songTapBehavior、ReplayGain preamp 在 OHOS 播放/列表中的实际生效待后续接入；Downloads 质量/蜂窝开关随下载功能一起生效 |
-| 播放队列/同步增强 | 内存队列改为持久化 `queue_entries`/`playback_cursor`/UpNext、Feistel 洗牌、ReplayGain、scrobble；`SyncManager` 整表 replace 换 diff upsert+prune |
+| UI 细节补齐 | 尚缺 Library/Home 的下载/收藏过滤芯片与离线 Home 专用下载分区、专辑/艺术家/歌单更多菜单（目前歌曲级菜单已移植）、扫描封面主色持久化；Room/Paging、Media3、Coil 等 Android 专属层不引入 |
+| 下载增强 | 当前整首下载不支持取消/断点续传/文件大小 HEAD 预检与多并发；下载质量/蜂窝开关已持久化但未约束下载请求（`isMeteredNetwork()` 仍为 false） |
+| 播放增强 | 内存队列改为持久化 `queue_entries`/`playback_cursor`/UpNext、Feistel 洗牌；ReplayGain preamp/mode 已持久化但尚未应用到 AVPlayer 音量；离线队列/待同步 star 队列未移植 |
+| 同步增强 | `SyncManager` 仍整表 replace，待换 diff upsert+prune；自动同步为进程内协程，无前台服务通知 |
 | 大库搜索/排序下推 | 当前 Library 搜索排序在前端内存过滤（3.4 万歌曲仅在 Songs Tab/搜索时加载）；后续下推到 `OhosLibraryStore` SQL/FTS |
 | `platformLog` → `@hilog` | 当前 println（K/N stdout 由 HiLog 捕获） |
 | `isMeteredNetwork()` | 当前 false，待接 `@ohos.net.connection` |

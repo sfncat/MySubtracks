@@ -1,6 +1,7 @@
 package com.subtracks.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.subtracks.data.model.Album
 import com.subtracks.data.model.Artist
+import com.subtracks.data.model.DownloadStatus
+import com.subtracks.data.model.DownloadedSong
 import com.subtracks.data.model.Playlist
 import com.subtracks.data.model.Song
 import com.subtracks.di.AppContainer
@@ -41,6 +44,8 @@ fun SongRow(
     isPlaying: Boolean = false,
     trackNumber: Long? = null,
     durationSeconds: Long? = song.duration,
+    download: DownloadedSong? = null,
+    onMoreClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -104,6 +109,25 @@ fun SongRow(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        if (download != null) {
+            val badge =
+                when (download.status) {
+                    DownloadStatus.Completed -> "\u2713"
+                    DownloadStatus.Failed -> "!"
+                    DownloadStatus.Running, DownloadStatus.Queued ->
+                        download.progress?.let { "${(it * 100).toInt()}%" } ?: "\u2193"
+                }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (download.status == DownloadStatus.Failed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+            )
+        }
         val time = formatTrackTime(durationSeconds)
         if (time.isNotEmpty()) {
             Spacer(Modifier.width(8.dp))
@@ -112,6 +136,15 @@ fun SongRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (onMoreClick != null) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = AppIcons.MoreHoriz,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
@@ -185,6 +218,7 @@ fun ArtistRow(
             name = artist.name,
             modifier = Modifier.size(52.dp),
             corner = 26.dp,
+            imageUrl = artist.artistImageUrl,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
