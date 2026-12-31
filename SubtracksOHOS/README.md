@@ -4,7 +4,7 @@
 
 > 结论：**不存在 Kotlin/Compose → ArkTS 的一键转换工具**。本工程走 CPF-KMP-CMP 的 `ohosArm64` 原生编译路线（Kotlin/Native → `libkn.so` + Skiko 渲染），是目前复用率最高、最接近「直接转换」的可行路径。
 
-## 现状（2026-12-30）
+## 现状（2026-12-31）
 
 - 已在 Windows + DevEco Studio 26 上完成 `libkn.so` 与 HAP 构建，并在 HarmonyOS 真机（HUAWEI MatePad Mini）验证通过。
 - 已验证链路：自动签名安装 → Compose 界面渲染 → 添加服务器 → 同步（约 1 万专辑 / 3.4 万歌曲）→ Home 推荐流（最近添加/最近播放/最近收藏/最多播放/流派/年代/重温）+ Library 五分类（Home / Albums / Artists / Songs / Playlists）+ 独立 Search + 搜索 + 排序 → 专辑 / 艺术家 / 歌单详情（封面缩略图）→ 中文显示正常 → MiniPlayer / NowPlaying / Queue 播放（含 MusicTagWeb 的 `X-Accel-Redirect` 流地址解析）→ 系统返回键/侧滑回退。
